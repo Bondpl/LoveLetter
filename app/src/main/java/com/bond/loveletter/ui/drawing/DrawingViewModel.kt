@@ -285,14 +285,22 @@ class DrawingViewModel(
                         backgroundColor = Color.White
                     )
                 }
+                updateUndoRedo()
             }
             is DrawingAction.OnFill -> {
-                // If background is already this color, do nothing!
-                if (_state.value.backgroundColor == action.color) {
+                // If the canvas is already entirely this color with no paths, do nothing!
+                if (_state.value.backgroundColor == action.color && _state.value.paths.isEmpty()) {
                     return
                 }
                 saveToHistory()
-                _state.update { it.copy(backgroundColor = action.color) }
+                _state.update {
+                    it.copy(
+                        backgroundColor = action.color,
+                        paths = emptyList(),
+                        currentPath = null
+                    )
+                }
+                updateUndoRedo()
             }
             is DrawingAction.OnSetBrushSize -> {
                 _state.update { it.copy(brushThickness = action.size) }
