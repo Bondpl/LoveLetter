@@ -1,34 +1,43 @@
-﻿package com.bond.loveletter
+package com.bond.loveletter
 
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.bond.loveletter.data.storage.AuthState
@@ -45,6 +54,9 @@ import com.bond.loveletter.ui.drawing.DrawingCanvas
 import com.bond.loveletter.ui.drawing.DrawingViewModel
 import com.bond.loveletter.ui.drawing.flattenedColors
 import com.bond.loveletter.ui.theme.LoveLetterTheme
+import com.bond.loveletter.util.ImageCompressor
+import com.bond.loveletter.util.saveImageToGallery
+import com.bond.loveletter.util.savePhotoToGallery
 import com.bond.loveletter.util.toPngByteArray
 import com.bond.loveletter.util.toUserFriendlyMessage
 import com.bond.loveletter.widget.LoveLetterWidget
@@ -59,7 +71,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
+
+        handleNotificationIntent(intent)
 
         fcmTokenManager = FCMTokenManager(this)
         fcmTokenManager.requestNotificationPermission()
@@ -133,8 +148,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val type = intent.getStringExtra("type")
+        val openArt = intent.getBooleanExtra("EXTRA_OPEN_PARTNER_DRAWING", false) ||
+                intent.getStringExtra("EXTRA_OPEN_PARTNER_DRAWING") == "true"
+        val openPhoto = intent.getBooleanExtra("EXTRA_OPEN_PARTNER_PHOTO", false) ||
+                intent.getStringExtra("EXTRA_OPEN_PARTNER_PHOTO") == "true"
+        if (openPhoto) {
+            drawingViewModel.openPartnerPhoto()
+            drawingViewModel.fetchLatestDrawing()
+            intent.removeExtra("EXTRA_OPEN_PARTNER_PHOTO")
+        } else if (type == "NEW_DRAWING" || openArt) {
+            drawingViewModel.openPartnerArt()
+            drawingViewModel.fetchLatestDrawing()
+            intent.removeExtra("type")
+            intent.removeExtra("EXTRA_OPEN_PARTNER_DRAWING")
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        if (drawingViewModel.isPartnerPhotoViewOnce.value && drawingViewModel.showPartnerPhoto.value) {
+            drawingViewModel.closePartnerPhoto(this)
+        }
         if (authViewModel.authState.value is AuthState.Paired) {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
@@ -174,19 +217,89 @@ fun DrawingMainScreen(
     val isSending by drawingViewModel.isSending.collectAsStateWithLifecycle()
     val isFetching by drawingViewModel.isFetching.collectAsStateWithLifecycle()
     val downloadedImage by drawingViewModel.downloadedImage.collectAsStateWithLifecycle()
+    val partnerPhoto by drawingViewModel.partnerPhoto.collectAsStateWithLifecycle()
+    val isPartnerPhotoViewOnce by drawingViewModel.isPartnerPhotoViewOnce.collectAsStateWithLifecycle()
+    val showPartnerDrawingDialog by drawingViewModel.showPartnerArt.collectAsStateWithLifecycle()
+    val showPartnerPhotoDialog by drawingViewModel.showPartnerPhoto.collectAsStateWithLifecycle()
+    val isSendingPhoto by drawingViewModel.isSendingPhoto.collectAsStateWithLifecycle()
+    val canUndo by drawingViewModel.canUndo.collectAsStateWithLifecycle()
+    val canRedo by drawingViewModel.canRedo.collectAsStateWithLifecycle()
     val graphicsLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var showDisconnectDialog by remember { mutableStateOf(false) }
-    var showPartnerDrawingDialog by remember { mutableStateOf(false) }
+    var lastBackPressTime by remember { mutableLongStateOf(0L) }
+    val exitToastMessage = stringResource(R.string.press_back_again_to_exit)
 
-    val partnerBitmap = remember(downloadedImage) {
-        downloadedImage?.let { bytes ->
-            try {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            } catch (e: Exception) {
-                null
+    BackHandler(enabled = true) {
+        val currentTime = System.currentTimeMillis()
+        if (currentTime - lastBackPressTime < 2000L) {
+            (context as? ComponentActivity)?.finish()
+        } else {
+            lastBackPressTime = currentTime
+            Toast.makeText(context, exitToastMessage, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    var showDisconnectDialog by remember { mutableStateOf(false) }
+
+    val partnerBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, downloadedImage) {
+        value = withContext(Dispatchers.Default) {
+            downloadedImage?.let { bytes ->
+                try {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+    }
+
+    val partnerPhotoBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, partnerPhoto) {
+        value = withContext(Dispatchers.Default) {
+            partnerPhoto?.let { bytes ->
+                try {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }
+    }
+
+    var pendingPhotoBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingPhotoBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var isPreviewPhotoViewOnce by remember { mutableStateOf(false) }
+    var showPhotoPreviewDialog by remember { mutableStateOf(false) }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isProcessingPhoto = true
+                try {
+                    val compressedBytes = withContext(Dispatchers.IO) {
+                        ImageCompressor.processAndCompressImage(context.applicationContext, uri)
+                    }
+                    val bitmap = withContext(Dispatchers.Default) {
+                        BitmapFactory.decodeByteArray(compressedBytes, 0, compressedBytes.size)?.asImageBitmap()
+                    }
+                    if (bitmap != null) {
+                        pendingPhotoBytes = compressedBytes
+                        pendingPhotoBitmap = bitmap
+                        isPreviewPhotoViewOnce = false
+                        showPhotoPreviewDialog = true
+                    } else {
+                        Toast.makeText(context, context.getString(R.string.toast_failed_decode_photo), Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    val msg = e.localizedMessage ?: context.getString(R.string.toast_failed_process_photo)
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                } finally {
+                    isProcessingPhoto = false
+                }
             }
         }
     }
@@ -206,8 +319,8 @@ fun DrawingMainScreen(
     if (showDisconnectDialog) {
         AlertDialog(
             onDismissRequest = { showDisconnectDialog = false },
-            title = { Text("Disconnect Pair") },
-            text = { Text("Are you sure you want to disconnect from your partner? You will need a new pair code to connect again.") },
+            title = { Text(stringResource(R.string.dialog_disconnect_title)) },
+            text = { Text(stringResource(R.string.dialog_disconnect_message)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -216,20 +329,20 @@ fun DrawingMainScreen(
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Disconnect")
+                    Text(stringResource(R.string.topbar_btn_disconnect))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDisconnectDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.btn_cancel))
                 }
             }
         )
     }
 
-    if (showPartnerDrawingDialog && partnerBitmap != null) {
+    if (showPartnerDrawingDialog) {
         Dialog(
-            onDismissRequest = { showPartnerDrawingDialog = false },
+            onDismissRequest = { drawingViewModel.closePartnerArt() },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
@@ -249,42 +362,508 @@ fun DrawingMainScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Partner's Art",
+                            text = stringResource(R.string.dialog_partner_art_title),
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        TextButton(onClick = { showPartnerDrawingDialog = false }) {
-                            Text("Close", color = Color.White, fontWeight = FontWeight.Bold)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (downloadedImage != null) {
+                                IconButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            val success = saveImageToGallery(context, downloadedImage!!)
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(
+                                                    context,
+                                                    if (success) context.getString(R.string.toast_drawing_saved_gallery) else context.getString(R.string.toast_drawing_save_failed),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .background(Color.White.copy(alpha = 0.15f), CircleShape)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.outline_download_24),
+                                        contentDescription = stringResource(R.string.cd_download_to_phone),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { drawingViewModel.closePartnerArt() }) {
+                                Text(stringResource(R.string.btn_close), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            bitmap = partnerBitmap,
-                            contentDescription = "Full Screen Partner Drawing",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                    val currentDrawing = partnerBitmap
+                    if (currentDrawing != null) {
+                        val imageAspectRatio = remember(currentDrawing) {
+                            if (currentDrawing.height > 0) {
+                                currentDrawing.width.toFloat() / currentDrawing.height.toFloat()
+                            } else 1f
+                        }
+
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 1f
+                            val imageModifier = if (containerAspect > imageAspectRatio) {
+                                Modifier
+                                    .fillMaxHeight()
+                                    .width(maxHeight * imageAspectRatio)
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(maxWidth / imageAspectRatio)
+                            }
+
+                            Box(
+                                modifier = imageModifier
+                                    .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                                    .padding(1.5.dp)
+                                    .clip(RoundedCornerShape(18.5.dp))
+                                    .background(Color.White)
+                            ) {
+                                Image(
+                                    bitmap = currentDrawing,
+                                    contentDescription = stringResource(R.string.cd_full_screen_partner_drawing),
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = stringResource(R.string.dialog_loading_drawing),
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Button(
-                        onClick = { showPartnerDrawingDialog = false },
+                        onClick = { drawingViewModel.closePartnerArt() },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Back to Drawing Canvas")
+                        Text(stringResource(R.string.dialog_btn_back_to_canvas))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPartnerPhotoDialog) {
+        Dialog(
+            onDismissRequest = { drawingViewModel.closePartnerPhoto(context) },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                securePolicy = if (isPartnerPhotoViewOnce) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color.Black.copy(alpha = 0.94f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.dialog_partner_photo_title),
+                                color = Color.White,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isPartnerPhotoViewOnce) {
+                                Text(
+                                    text = stringResource(R.string.dialog_partner_photo_view_once_subtitle),
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!isPartnerPhotoViewOnce && partnerPhoto != null) {
+                                IconButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            val success = savePhotoToGallery(context, partnerPhoto!!)
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(
+                                                    context,
+                                                    if (success) context.getString(R.string.toast_photo_saved_gallery) else context.getString(R.string.toast_photo_save_failed),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .background(Color.White.copy(alpha = 0.15f), CircleShape)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.outline_download_24),
+                                        contentDescription = stringResource(R.string.cd_download_photo_to_phone),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { drawingViewModel.closePartnerPhoto(context) }) {
+                                Text(stringResource(R.string.btn_close), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val currentPhoto = partnerPhotoBitmap
+                    if (currentPhoto != null) {
+                        val photoAspectRatio = remember(currentPhoto) {
+                            if (currentPhoto.height > 0) {
+                                currentPhoto.width.toFloat() / currentPhoto.height.toFloat()
+                            } else 1f
+                        }
+
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 1f
+                            val imageModifier = if (containerAspect > photoAspectRatio) {
+                                Modifier
+                                    .fillMaxHeight()
+                                    .width(maxHeight * photoAspectRatio)
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(maxWidth / photoAspectRatio)
+                            }
+
+                            Box(
+                                modifier = imageModifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
+                            ) {
+                                Image(
+                                    bitmap = currentPhoto,
+                                    contentDescription = stringResource(R.string.cd_full_screen_partner_photo),
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = stringResource(R.string.dialog_loading_photo),
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = { drawingViewModel.closePartnerPhoto(context) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(stringResource(R.string.dialog_btn_back_to_canvas))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPhotoPreviewDialog && pendingPhotoBitmap != null) {
+        Dialog(
+            onDismissRequest = {
+                if (!isSendingPhoto) {
+                    showPhotoPreviewDialog = false
+                    pendingPhotoBitmap = null
+                    pendingPhotoBytes = null
+                }
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color.Black.copy(alpha = 0.94f)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.dialog_photo_preview_title),
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(
+                            onClick = {
+                                if (!isSendingPhoto) {
+                                    showPhotoPreviewDialog = false
+                                    pendingPhotoBitmap = null
+                                    pendingPhotoBytes = null
+                                }
+                            },
+                            enabled = !isSendingPhoto
+                        ) {
+                            Text(stringResource(R.string.btn_cancel), color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val previewBitmap = pendingPhotoBitmap!!
+                    val photoAspectRatio = remember(previewBitmap) {
+                        if (previewBitmap.height > 0) {
+                            previewBitmap.width.toFloat() / previewBitmap.height.toFloat()
+                        } else 1f
+                    }
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val containerAspect = maxWidth / maxHeight
+                        val imageModifier = if (containerAspect > photoAspectRatio) {
+                            Modifier
+                                .fillMaxHeight()
+                                .width(maxHeight * photoAspectRatio)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .height(maxWidth / photoAspectRatio)
+                        }
+
+                        Box(
+                            modifier = imageModifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
+                        ) {
+                            Image(
+                                bitmap = previewBitmap,
+                                contentDescription = stringResource(R.string.cd_photo_preview),
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    // View Once Toggle Card
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isPreviewPhotoViewOnce)
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                else
+                                    Color.White.copy(alpha = 0.08f)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isPreviewPhotoViewOnce)
+                                    MaterialTheme.colorScheme.primary
+                                else
+                                    Color.White.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .clickable(enabled = !isSendingPhoto) {
+                                isPreviewPhotoViewOnce = !isPreviewPhotoViewOnce
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isPreviewPhotoViewOnce)
+                                            MaterialTheme.colorScheme.primary
+                                         else
+                                            Color.White.copy(alpha = 0.2f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "①",
+                                    color = if (isPreviewPhotoViewOnce)
+                                        MaterialTheme.colorScheme.onPrimary
+                                    else
+                                        Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.dialog_photo_preview_view_once_title),
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (isPreviewPhotoViewOnce)
+                                        stringResource(R.string.dialog_photo_preview_view_once_desc_on)
+                                    else
+                                        stringResource(R.string.dialog_photo_preview_view_once_desc_off),
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = isPreviewPhotoViewOnce,
+                            onCheckedChange = { isPreviewPhotoViewOnce = it },
+                            enabled = !isSendingPhoto
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showPhotoPreviewDialog = false
+                                pendingPhotoBitmap = null
+                                pendingPhotoBytes = null
+                            },
+                            enabled = !isSendingPhoto,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) {
+                            Text(stringResource(R.string.btn_cancel))
+                        }
+
+                        Button(
+                            onClick = {
+                                val bytes = pendingPhotoBytes
+                                val isOnce = isPreviewPhotoViewOnce
+                                if (bytes != null) {
+                                    scope.launch {
+                                        val result = drawingViewModel.uploadPhoto(bytes, isViewOnce = isOnce)
+                                        result.onSuccess {
+                                            showPhotoPreviewDialog = false
+                                            pendingPhotoBitmap = null
+                                            pendingPhotoBytes = null
+                                            Toast.makeText(
+                                                context,
+                                                if (isOnce) context.getString(R.string.toast_view_once_photo_sent) else context.getString(R.string.toast_photo_sent),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        result.onFailure { error ->
+                                            val msg = error.toUserFriendlyMessage()
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isSendingPhoto,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            if (isSendingPhoto) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.canvas_sending), fontWeight = FontWeight.Bold)
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.dialog_photo_preview_btn_send),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -295,22 +874,32 @@ fun DrawingMainScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "LoveLetter",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 },
                 actions = {
                     if (partnerBitmap != null) {
                         FilledTonalButton(
-                            onClick = { showPartnerDrawingDialog = true },
+                            onClick = { drawingViewModel.openPartnerArt() },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.padding(end = 4.dp),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Partner's Art", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.topbar_partners_art), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (partnerPhotoBitmap != null) {
+                        FilledTonalButton(
+                            onClick = { drawingViewModel.openPartnerPhoto() },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(end = 4.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (isPartnerPhotoViewOnce) stringResource(R.string.topbar_partners_photo_view_once) else stringResource(R.string.topbar_partners_photo),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isPartnerPhotoViewOnce) MaterialTheme.colorScheme.primary else Color.Unspecified
+                            )
                         }
                     }
 
@@ -327,7 +916,7 @@ fun DrawingMainScreen(
                         onClick = { showDisconnectDialog = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) {
-                        Text("Disconnect")
+                        Text(stringResource(R.string.topbar_btn_disconnect))
                     }
                 }
             )
@@ -346,14 +935,11 @@ fun DrawingMainScreen(
                 currentPath = state.currentPath,
                 onAction = drawingViewModel::onAction,
                 backgroundColor = state.backgroundColor,
+                graphicsLayer = graphicsLayer,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .drawWithContent {
-                        graphicsLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(graphicsLayer)
-                    }
             )
 
             CanvasControls(
@@ -370,7 +956,7 @@ fun DrawingMainScreen(
                         }
                         val result = drawingViewModel.uploadDrawing(pngByteArray)
                         result.onSuccess {
-                            Toast.makeText(context, "Drawing sent!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, context.getString(R.string.toast_drawing_sent), Toast.LENGTH_SHORT).show()
                         }
                         result.onFailure { error ->
                             val msg = error.toUserFriendlyMessage()
@@ -379,6 +965,9 @@ fun DrawingMainScreen(
                     }
                 },
                 onUndo = { drawingViewModel.onAction(DrawingAction.OnUndo) },
+                onRedo = { drawingViewModel.onAction(DrawingAction.OnRedo) },
+                canUndo = canUndo,
+                canRedo = canRedo,
                 onFill = { drawingViewModel.onAction(DrawingAction.OnFill(it)) },
                 onSetBrushType = { drawingViewModel.onAction(DrawingAction.OnSetBrushType(it)) },
                 onSetBrushLevel = { level ->
@@ -388,6 +977,10 @@ fun DrawingMainScreen(
                 brushThickness = state.brushThickness,
                 currentBrushType = state.brushType,
                 isSending = isSending,
+                onPickPhoto = {
+                    photoPickerLauncher.launch("image/*")
+                },
+                isSendingPhoto = isSendingPhoto || isProcessingPhoto,
                 modifier = Modifier.fillMaxWidth()
             )
         }

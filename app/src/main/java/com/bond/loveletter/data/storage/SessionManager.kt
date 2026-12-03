@@ -51,9 +51,13 @@ class SessionManager private constructor(context: Context) {
         return SecureKeyStorage.decrypt(raw)
     }
 
-    fun getUserId(): String? = prefs.getString(KEY_USER_ID, null)
-
     fun getPairCode(): String? = prefs.getString(KEY_PAIR_CODE, null)
+
+    fun getPairId(): String? = prefs.getString(KEY_PAIR_ID, null)
+
+    fun savePairId(pairId: String) {
+        prefs.edit().putString(KEY_PAIR_ID, pairId).apply()
+    }
 
     fun isPaired(): Boolean = prefs.getBoolean(KEY_IS_PAIRED, false)
 
@@ -97,27 +101,36 @@ class SessionManager private constructor(context: Context) {
             .putString(KEY_PAIR_CODE, pairCode)
             .putBoolean(KEY_IS_PAIRED, false)
             .remove(KEY_PARTNER_PUBLIC_KEY)
+            .remove(KEY_PAIR_ID)
             .apply()
         refreshAuthState()
     }
 
-    fun savePairJoined(token: String, userId: String, partnerPublicKey: String) {
-        prefs.edit()
+    fun savePairJoined(token: String, userId: String, partnerPublicKey: String, pairId: String? = null) {
+        val editor = prefs.edit()
             .putString(KEY_TOKEN, SecureKeyStorage.encrypt(token))
             .putString(KEY_USER_ID, userId)
             .putBoolean(KEY_IS_PAIRED, true)
             .putString(KEY_PARTNER_PUBLIC_KEY, partnerPublicKey)
             .remove(KEY_PAIR_CODE)
-            .apply()
+        if (!pairId.isNullOrBlank()) {
+            editor.putString(KEY_PAIR_ID, pairId)
+        } else {
+            editor.remove(KEY_PAIR_ID)
+        }
+        editor.apply()
         refreshAuthState()
     }
 
-    fun updatePartnerConnected(partnerPublicKey: String) {
-        prefs.edit()
+    fun updatePartnerConnected(partnerPublicKey: String, pairId: String? = null) {
+        val editor = prefs.edit()
             .putBoolean(KEY_IS_PAIRED, true)
             .putString(KEY_PARTNER_PUBLIC_KEY, partnerPublicKey)
             .remove(KEY_PAIR_CODE)
-            .apply()
+        if (!pairId.isNullOrBlank()) {
+            editor.putString(KEY_PAIR_ID, pairId)
+        }
+        editor.apply()
         refreshAuthState()
     }
 
@@ -132,10 +145,25 @@ class SessionManager private constructor(context: Context) {
             .remove(KEY_PARTNER_PUBLIC_KEY)
             .remove(KEY_MY_PUBLIC_KEY)
             .remove(KEY_MY_PRIVATE_KEY)
+            .remove(KEY_PAIR_ID)
+            .remove(KEY_CONSUMED_VIEW_ONCE)
             .apply()
         _lastDisconnectReason.value = reason
         LoveLetterWidget.clearWidget(appContext)
         refreshAuthState()
+    }
+
+    fun isViewOnceConsumed(iv: String?): Boolean {
+        if (iv.isNullOrBlank()) return false
+        val set = prefs.getStringSet(KEY_CONSUMED_VIEW_ONCE, emptySet()) ?: emptySet()
+        return set.contains(iv)
+    }
+
+    fun markViewOnceConsumed(iv: String?) {
+        if (iv.isNullOrBlank()) return
+        val set = prefs.getStringSet(KEY_CONSUMED_VIEW_ONCE, emptySet())?.toMutableSet() ?: mutableSetOf()
+        set.add(iv)
+        prefs.edit().putStringSet(KEY_CONSUMED_VIEW_ONCE, set).commit()
     }
 
     fun consumeDisconnectReason(): String? {
@@ -153,11 +181,13 @@ class SessionManager private constructor(context: Context) {
         private const val KEY_TOKEN = "jwt_token"
         private const val KEY_USER_ID = "user_id"
         private const val KEY_PAIR_CODE = "pair_code"
+        private const val KEY_PAIR_ID = "pair_id"
         private const val KEY_IS_PAIRED = "is_paired"
         private const val KEY_MY_PUBLIC_KEY = "my_public_key"
         private const val KEY_MY_PRIVATE_KEY = "my_private_key"
         private const val KEY_PARTNER_PUBLIC_KEY = "partner_public_key"
         private const val KEY_FCM_TOKEN = "fcm_token"
+        private const val KEY_CONSUMED_VIEW_ONCE = "consumed_view_once_ids"
 
         @Volatile
         private var INSTANCE: SessionManager? = null

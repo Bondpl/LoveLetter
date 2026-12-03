@@ -84,6 +84,7 @@ sealed interface DrawingAction {
     data class OnDraw(val offset: Offset) : DrawingAction
     data object OnDrawingEnd : DrawingAction
     data object OnUndo : DrawingAction
+    data object OnRedo : DrawingAction
     data object OnClearCanvasClick : DrawingAction
     data class OnFill(val color: Color) : DrawingAction
     data class OnSetBrushSize(val size: Float) : DrawingAction
@@ -91,13 +92,21 @@ sealed interface DrawingAction {
 }
 
 class DrawingViewModel(
-    private val repository: DrawingRepository = NetworkModule.getDrawingRepository()
+    private val repository: DrawingRepository = NetworkModule.getDrawingRepository(),
+    private val sessionManager: SessionManager = NetworkModule.getSessionManager()
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DrawingState())
     val state = _state.asStateFlow()
 
     private val history = mutableListOf<DrawingState>()
+    private val redoStack = mutableListOf<DrawingState>()
+
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo = _canUndo.asStateFlow()
+
+    private val _canRedo = MutableStateFlow(false)
+    val canRedo = _canRedo.asStateFlow()
 
     private val _isSending = MutableStateFlow(false)
     val isSending = _isSending.asStateFlow()
@@ -108,12 +117,84 @@ class DrawingViewModel(
     private val _downloadedImage = MutableStateFlow<ByteArray?>(null)
     val downloadedImage = _downloadedImage.asStateFlow()
 
+    private val _partnerPhoto = MutableStateFlow<ByteArray?>(null)
+    val partnerPhoto = _partnerPhoto.asStateFlow()
+
+    private val _isPartnerPhotoViewOnce = MutableStateFlow(false)
+    val isPartnerPhotoViewOnce = _isPartnerPhotoViewOnce.asStateFlow()
+
+    private var currentPhotoIv: String? = null
+
+    private val _showPartnerArt = MutableStateFlow(false)
+    val showPartnerArt = _showPartnerArt.asStateFlow()
+
+    private val _showPartnerPhoto = MutableStateFlow(false)
+    val showPartnerPhoto = _showPartnerPhoto.asStateFlow()
+
+    private val _isSendingPhoto = MutableStateFlow(false)
+    val isSendingPhoto = _isSendingPhoto.asStateFlow()
+
     init {
         viewModelScope.launch {
             DrawingUpdateBus.drawingUpdates.collect { bytes ->
                 _downloadedImage.value = bytes
             }
         }
+        viewModelScope.launch {
+            DrawingUpdateBus.photoUpdates.collect { update ->
+                if (update.isViewOnce && !update.iv.isNullOrBlank() && sessionManager.isViewOnceConsumed(update.iv)) {
+                    return@collect
+                }
+                _partnerPhoto.value = update.bytes
+                _isPartnerPhotoViewOnce.value = update.isViewOnce
+                currentPhotoIv = update.iv
+                if (_showPartnerPhoto.value && update.isViewOnce && !update.iv.isNullOrBlank()) {
+                    sessionManager.markViewOnceConsumed(update.iv)
+                }
+            }
+        }
+    }
+
+    fun openPartnerArt() {
+        _showPartnerArt.value = true
+    }
+
+    fun closePartnerArt() {
+        _showPartnerArt.value = false
+    }
+
+    fun openPartnerPhoto() {
+        _showPartnerPhoto.value = true
+        if (_isPartnerPhotoViewOnce.value) {
+            val iv = currentPhotoIv
+            if (!iv.isNullOrBlank()) {
+                sessionManager.markViewOnceConsumed(iv)
+            }
+        }
+    }
+
+    fun closePartnerPhoto(context: android.content.Context? = null) {
+        _showPartnerPhoto.value = false
+        if (_isPartnerPhotoViewOnce.value) {
+            val iv = currentPhotoIv
+            if (!iv.isNullOrBlank()) {
+                sessionManager.markViewOnceConsumed(iv)
+            }
+            _partnerPhoto.value = null
+            _isPartnerPhotoViewOnce.value = false
+            currentPhotoIv = null
+            if (context != null) {
+                try {
+                    java.io.File(context.filesDir, "latest_partner_photo.png").delete()
+                    java.io.File(context.filesDir, "partner_photo_view_once.flag").delete()
+                    java.io.File(context.filesDir, "partner_photo.iv").delete()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun isVisuallyEqual(a: DrawingState, b: DrawingState): Boolean {
+        return a.backgroundColor == b.backgroundColor && a.paths == b.paths
     }
 
     fun onAction(action: DrawingAction) {
@@ -154,12 +235,48 @@ class DrawingViewModel(
                 }
             }
             DrawingAction.OnUndo -> {
-                if (history.isNotEmpty()) {
-                    val lastState = history.removeAt(history.size - 1)
-                    _state.value = lastState
+                while (history.isNotEmpty()) {
+                    val previousState = history.removeAt(history.size - 1)
+                    if (!isVisuallyEqual(previousState, _state.value)) {
+                        if (redoStack.size >= MAX_HISTORY) {
+                            redoStack.removeAt(0)
+                        }
+                        redoStack.add(_state.value.copy(currentPath = null))
+                        _state.value = previousState.copy(
+                            currentPath = null,
+                            selectedColor = _state.value.selectedColor,
+                            brushThickness = _state.value.brushThickness,
+                            brushType = _state.value.brushType
+                        )
+                        break
+                    }
                 }
+                updateUndoRedo()
+            }
+            DrawingAction.OnRedo -> {
+                while (redoStack.isNotEmpty()) {
+                    val nextState = redoStack.removeAt(redoStack.size - 1)
+                    if (!isVisuallyEqual(nextState, _state.value)) {
+                        if (history.size >= MAX_HISTORY) {
+                            history.removeAt(0)
+                        }
+                        history.add(_state.value.copy(currentPath = null))
+                        _state.value = nextState.copy(
+                            currentPath = null,
+                            selectedColor = _state.value.selectedColor,
+                            brushThickness = _state.value.brushThickness,
+                            brushType = _state.value.brushType
+                        )
+                        break
+                    }
+                }
+                updateUndoRedo()
             }
             DrawingAction.OnClearCanvasClick -> {
+                // If the canvas is already empty with default white background, do nothing!
+                if (_state.value.paths.isEmpty() && _state.value.backgroundColor == Color.White) {
+                    return
+                }
                 saveToHistory()
                 _state.update {
                     it.copy(
@@ -168,10 +285,22 @@ class DrawingViewModel(
                         backgroundColor = Color.White
                     )
                 }
+                updateUndoRedo()
             }
             is DrawingAction.OnFill -> {
+                // If the canvas is already entirely this color with no paths, do nothing!
+                if (_state.value.backgroundColor == action.color && _state.value.paths.isEmpty()) {
+                    return
+                }
                 saveToHistory()
-                _state.update { it.copy(backgroundColor = action.color) }
+                _state.update {
+                    it.copy(
+                        backgroundColor = action.color,
+                        paths = emptyList(),
+                        currentPath = null
+                    )
+                }
+                updateUndoRedo()
             }
             is DrawingAction.OnSetBrushSize -> {
                 _state.update { it.copy(brushThickness = action.size) }
@@ -183,10 +312,22 @@ class DrawingViewModel(
     }
 
     private fun saveToHistory() {
-        if (history.size >= 30) {
+        val stateToSave = _state.value.copy(currentPath = null)
+        // If the state is visually identical to the last one in history, don't duplicate it
+        if (history.isNotEmpty() && isVisuallyEqual(history.last(), stateToSave)) {
+            return
+        }
+        redoStack.clear()
+        if (history.size >= MAX_HISTORY) {
             history.removeAt(0)
         }
-        history.add(_state.value)
+        history.add(stateToSave)
+        updateUndoRedo()
+    }
+
+    private fun updateUndoRedo() {
+        _canUndo.value = history.any { !isVisuallyEqual(it, _state.value) }
+        _canRedo.value = redoStack.any { !isVisuallyEqual(it, _state.value) }
     }
 
     fun getHistoryToSave(): List<DrawingState> {
@@ -196,10 +337,22 @@ class DrawingViewModel(
     fun restoreHistory(savedHistory: List<DrawingState>) {
         if (savedHistory.isEmpty()) return
         history.clear()
-        if (savedHistory.size > 1) {
-            history.addAll(savedHistory.subList(0, savedHistory.size - 1))
+        redoStack.clear()
+        for (st in savedHistory) {
+            if (history.isEmpty() || !isVisuallyEqual(history.last(), st)) {
+                history.add(st.copy(currentPath = null))
+            }
         }
-        _state.value = savedHistory.last()
+        if (history.isNotEmpty()) {
+            val last = history.removeAt(history.size - 1)
+            _state.value = last
+        }
+        if (history.size > MAX_HISTORY) {
+            val trimmed = history.takeLast(MAX_HISTORY)
+            history.clear()
+            history.addAll(trimmed)
+        }
+        updateUndoRedo()
     }
 
     fun loadSavedHistory(context: android.content.Context) {
@@ -217,10 +370,21 @@ class DrawingViewModel(
 
     fun clearAll(context: android.content.Context) {
         history.clear()
+        redoStack.clear()
+        updateUndoRedo()
         _state.value = DrawingState()
         _downloadedImage.value = null
-        viewModelScope.launch {
+        _partnerPhoto.value = null
+        _isPartnerPhotoViewOnce.value = false
+        _showPartnerArt.value = false
+        _showPartnerPhoto.value = false
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             CanvasStorage.clearHistory(context)
+            try {
+                java.io.File(context.filesDir, "latest_partner_photo.png").delete()
+                java.io.File(context.filesDir, "partner_photo_view_once.flag").delete()
+                java.io.File(context.filesDir, "partner_photo.iv").delete()
+            } catch (_: Exception) {}
         }
     }
 
@@ -238,14 +402,44 @@ class DrawingViewModel(
         }
     }
 
+    suspend fun uploadPhoto(photoByteArray: ByteArray, isViewOnce: Boolean = false): Result<Unit> {
+        _isSendingPhoto.value = true
+        return try {
+            val result = repository.sendPhoto(photoByteArray, isViewOnce = isViewOnce)
+            delay(1000L)
+            result
+        } catch (e: Exception) {
+            delay(1000L)
+            Result.failure(e)
+        } finally {
+            _isSendingPhoto.value = false
+        }
+    }
+
     fun fetchLatestDrawing() {
         viewModelScope.launch {
             _isFetching.value = true
             try {
                 val result = repository.getLatestDrawing()
-                result.onSuccess { bytes ->
-                    if (bytes != null) {
-                        _downloadedImage.value = bytes
+                result.onSuccess { payloadResult ->
+                    if (payloadResult != null) {
+                        val bytes = payloadResult.bytes
+                        val iv = payloadResult.iv
+                        if (com.bond.loveletter.util.DrawingPayloadUtils.isPhotoPayload(bytes)) {
+                            val isOnce = com.bond.loveletter.util.DrawingPayloadUtils.isViewOncePhoto(bytes)
+                            if (isOnce && sessionManager.isViewOnceConsumed(iv)) {
+                                return@onSuccess
+                            }
+                            val photoBytes = com.bond.loveletter.util.DrawingPayloadUtils.extractPhotoBytes(bytes)
+                            _partnerPhoto.value = photoBytes
+                            _isPartnerPhotoViewOnce.value = isOnce
+                            currentPhotoIv = iv
+                            if (_showPartnerPhoto.value && isOnce && !iv.isNullOrBlank()) {
+                                sessionManager.markViewOnceConsumed(iv)
+                            }
+                        } else {
+                            _downloadedImage.value = bytes
+                        }
                     }
                 }
             } finally {
@@ -255,14 +449,38 @@ class DrawingViewModel(
     }
 
     fun loadCachedImage(context: android.content.Context) {
-        if (_downloadedImage.value != null) return
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val file = java.io.File(context.filesDir, "latest_widget_image.png")
-                if (file.exists()) {
-                    val bytes = file.readBytes()
-                    if (bytes.isNotEmpty()) {
-                        _downloadedImage.value = bytes
+                if (_downloadedImage.value == null) {
+                    val file = java.io.File(context.filesDir, "latest_widget_image.png")
+                    if (file.exists()) {
+                        val bytes = file.readBytes()
+                        if (bytes.isNotEmpty()) {
+                            _downloadedImage.value = bytes
+                        }
+                    }
+                }
+                if (_partnerPhoto.value == null) {
+                    val photoFile = java.io.File(context.filesDir, "latest_partner_photo.png")
+                    val ivFile = java.io.File(context.filesDir, "partner_photo.iv")
+                    val cachedIv = if (ivFile.exists()) ivFile.readText().trim() else null
+                    val isViewOnce = java.io.File(context.filesDir, "partner_photo_view_once.flag").exists()
+                    if (photoFile.exists()) {
+                        if (isViewOnce && !cachedIv.isNullOrBlank() && sessionManager.isViewOnceConsumed(cachedIv)) {
+                            photoFile.delete()
+                            ivFile.delete()
+                            java.io.File(context.filesDir, "partner_photo_view_once.flag").delete()
+                        } else {
+                            val bytes = photoFile.readBytes()
+                            if (bytes.isNotEmpty()) {
+                                _partnerPhoto.value = bytes
+                                _isPartnerPhotoViewOnce.value = isViewOnce
+                                currentPhotoIv = cachedIv
+                                if (_showPartnerPhoto.value && isViewOnce && !cachedIv.isNullOrBlank()) {
+                                    sessionManager.markViewOnceConsumed(cachedIv)
+                                }
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -271,7 +489,7 @@ class DrawingViewModel(
         }
     }
 
-    fun onDrawingReceived(imageBytes: ByteArray) {
-        _downloadedImage.value = imageBytes
+    companion object {
+        private const val MAX_HISTORY = 50
     }
 }

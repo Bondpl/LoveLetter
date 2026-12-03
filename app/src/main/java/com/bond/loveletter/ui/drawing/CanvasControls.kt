@@ -1,4 +1,4 @@
-﻿package com.bond.loveletter.ui.drawing
+package com.bond.loveletter.ui.drawing
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +23,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,15 +65,28 @@ fun ColumnScope.CanvasControls(
     onClearCanvas: () -> Unit,
     onSendAction: () -> Unit,
     onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    canUndo: Boolean = true,
+    canRedo: Boolean = false,
     modifier: Modifier = Modifier,
     onFill: (Color) -> Unit = {},
     onSetBrushType: (BrushType) -> Unit = {},
     onSetBrushLevel: (Int) -> Unit = {},
     currentBrushType: BrushType = BrushType.MARKER,
-    isSending: Boolean = false
+    isSending: Boolean = false,
+    onPickPhoto: () -> Unit = {},
+    isSendingPhoto: Boolean = false
 ) {
     val scrollState = rememberScrollState()
     var showOptions by remember { mutableStateOf(false) }
+    var showColorPickerDialog by remember { mutableStateOf(false) }
+    var customColor by remember { mutableStateOf<Color?>(null) }
+
+    LaunchedEffect(selectedColor) {
+        if (selectedColor !in colors) {
+            customColor = selectedColor
+        }
+    }
 
     val currentLevel = when {
         brushThickness <= 10f -> 1
@@ -96,6 +115,71 @@ fun ColumnScope.CanvasControls(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Custom Color Palette Button (Rainbow sweep gradient border)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.sweepGradient(
+                                listOf(
+                                    Color(0xFFFF0000),
+                                    Color(0xFFFFFF00),
+                                    Color(0xFF00FF00),
+                                    Color(0xFF00FFFF),
+                                    Color(0xFF0000FF),
+                                    Color(0xFFFF00FF),
+                                    Color(0xFFFF0000)
+                                )
+                            )
+                        )
+                        .clickable { showColorPickerDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.outline_palette_24),
+                            contentDescription = stringResource(R.string.canvas_custom_color_picker),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // If user selected a custom color not in preset list, display it right next to palette button
+                val activeCustom = customColor
+                if (activeCustom != null && activeCustom !in colors) {
+                    val isSelected = activeCustom == selectedColor
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(activeCustom)
+                            .border(
+                                width = if (isSelected) 3.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray.copy(alpha = 0.6f),
+                                shape = CircleShape
+                            )
+                            .clickable { onSelectColor(activeCustom) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activeCustom.luminance() > 0.5f) Color.Black else Color.White)
+                            )
+                        }
+                    }
+                }
+
                 for (color in colors) {
                     val isSelected = color == selectedColor
                     Box(
@@ -116,7 +200,7 @@ fun ColumnScope.CanvasControls(
                                 modifier = Modifier
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(if (color == Color.White) Color.Black else Color.White)
+                                    .background(if (color.luminance() > 0.5f) Color.Black else Color.White)
                             )
                         }
                     }
@@ -156,7 +240,7 @@ fun ColumnScope.CanvasControls(
                             ) {
                                 Icon(
                                     painter = painterResource(id = iconRes),
-                                    contentDescription = "Size $level",
+                                    contentDescription = stringResource(R.string.canvas_brush_size, level),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -167,7 +251,7 @@ fun ColumnScope.CanvasControls(
                             ) {
                                 Icon(
                                     painter = painterResource(id = iconRes),
-                                    contentDescription = "Size $level",
+                                    contentDescription = stringResource(R.string.canvas_brush_size, level),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -177,10 +261,10 @@ fun ColumnScope.CanvasControls(
 
                 // Brush Type / Style Button with active name
                 val currentStyleName = when (currentBrushType) {
-                    BrushType.MARKER -> "Marker"
-                    BrushType.DASHED -> "Dashed"
-                    BrushType.HIGHLIGHTER -> "Highlighter"
-                    BrushType.CONTINUOUS -> "Marker"
+                    BrushType.MARKER -> stringResource(R.string.canvas_brush_marker)
+                    BrushType.DASHED -> stringResource(R.string.canvas_brush_dashed)
+                    BrushType.HIGHLIGHTER -> stringResource(R.string.canvas_brush_highlighter)
+                    BrushType.CONTINUOUS -> stringResource(R.string.canvas_brush_marker)
                 }
 
                 FilledTonalButton(
@@ -199,7 +283,7 @@ fun ColumnScope.CanvasControls(
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.outline_format_paint_24),
-                        contentDescription = "Fill Canvas",
+                        contentDescription = stringResource(R.string.canvas_fill_canvas),
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -207,56 +291,105 @@ fun ColumnScope.CanvasControls(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 3. Undo, Clear, and Send actions
+            // 3. Undo, Redo, Clear, and Send actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Undo Button
                 OutlinedIconButton(
                     onClick = onUndo,
-                    modifier = Modifier.size(42.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    enabled = canUndo,
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.outline_backspace_24),
-                        contentDescription = "Undo",
-                        modifier = Modifier.size(20.dp)
+                        painter = painterResource(id = R.drawable.outline_undo_24),
+                        contentDescription = stringResource(R.string.canvas_undo),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Redo Button
+                OutlinedIconButton(
+                    onClick = onRedo,
+                    enabled = canRedo,
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.outline_redo_24),
+                        contentDescription = stringResource(R.string.canvas_redo),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
                 // Clear Canvas Button
                 OutlinedButton(
                     onClick = onClearCanvas,
-                    modifier = Modifier.height(42.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.height(38.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("Clear", fontSize = 13.sp)
+                    Text(stringResource(R.string.canvas_clear), fontSize = 12.sp)
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
+                // Send Photo Button (Opens picker; preview & view-once selection in preview dialog)
+                OutlinedIconButton(
+                    onClick = onPickPhoto,
+                    enabled = !isSending && !isSendingPhoto,
+                    modifier = Modifier.size(38.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    if (isSendingPhoto) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(id = R.drawable.outline_image_24),
+                            contentDescription = stringResource(R.string.canvas_pick_photo),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
 
-                // Send Drawing Button (Primary CTA)
+                // Send Drawing Button (Primary CTA - expands to fill all remaining space without wrapping)
                 Button(
                     onClick = onSendAction,
-                    enabled = !isSending,
+                    enabled = !isSending && !isSendingPhoto,
                     modifier = Modifier
-                        .height(42.dp)
-                        .weight(1.8f),
-                    shape = RoundedCornerShape(12.dp),
+                        .height(38.dp)
+                        .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     if (isSending) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sending...", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.canvas_sending),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     } else {
-                        Text("Send Drawing", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = stringResource(R.string.canvas_send_drawing),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -266,7 +399,7 @@ fun ColumnScope.CanvasControls(
     if (showOptions) {
         AlertDialog(
             onDismissRequest = { showOptions = false },
-            title = { Text("Brush Style") },
+            title = { Text(stringResource(R.string.canvas_brush_style_dialog_title)) },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -274,9 +407,9 @@ fun ColumnScope.CanvasControls(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val brushOptions = listOf(
-                        BrushType.MARKER to "Marker",
-                        BrushType.DASHED to "Dashed",
-                        BrushType.HIGHLIGHTER to "Highlighter"
+                        BrushType.MARKER to stringResource(R.string.canvas_brush_marker),
+                        BrushType.DASHED to stringResource(R.string.canvas_brush_dashed),
+                        BrushType.HIGHLIGHTER to stringResource(R.string.canvas_brush_highlighter)
                     )
                     for ((type, label) in brushOptions) {
                         val isCurrent = currentBrushType == type
@@ -303,9 +436,20 @@ fun ColumnScope.CanvasControls(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { showOptions = false }) {
-                    Text("Close")
+                    Text(stringResource(R.string.btn_close))
                 }
             }
+        )
+    }
+
+    if (showColorPickerDialog) {
+        ColorPickerDialog(
+            initialColor = selectedColor,
+            onColorSelected = { newColor ->
+                customColor = newColor
+                onSelectColor(newColor)
+            },
+            onDismiss = { showColorPickerDialog = false }
         )
     }
 }
