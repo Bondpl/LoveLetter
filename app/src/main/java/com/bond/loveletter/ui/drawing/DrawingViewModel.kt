@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bond.loveletter.data.model.ColorSerializer
 import com.bond.loveletter.data.model.OffsetSerializer
+import com.bond.loveletter.data.model.QuotaStatusResponse
 import com.bond.loveletter.data.repository.DrawingRepository
+import com.bond.loveletter.data.repository.MonetizationRepository
 import com.bond.loveletter.data.storage.CanvasStorage
 import com.bond.loveletter.data.storage.SessionManager
 import com.bond.loveletter.di.NetworkModule
@@ -93,8 +95,12 @@ sealed interface DrawingAction {
 
 class DrawingViewModel(
     private val repository: DrawingRepository = NetworkModule.getDrawingRepository(),
-    private val sessionManager: SessionManager = NetworkModule.getSessionManager()
+    private val sessionManager: SessionManager = NetworkModule.getSessionManager(),
+    private val monetizationRepository: MonetizationRepository = NetworkModule.getMonetizationRepository()
 ) : ViewModel() {
+
+    val quota = monetizationRepository.quota
+    val isLoadingQuota = monetizationRepository.isLoadingQuota
 
     private val _state = MutableStateFlow(DrawingState())
     val state = _state.asStateFlow()
@@ -233,6 +239,8 @@ class DrawingViewModel(
                         currentState
                     }
                 }
+                // The stroke is on the canvas only now, so undo availability changes here
+                updateUndoRedo()
             }
             DrawingAction.OnUndo -> {
                 while (history.isNotEmpty()) {
@@ -378,6 +386,7 @@ class DrawingViewModel(
         _isPartnerPhotoViewOnce.value = false
         _showPartnerArt.value = false
         _showPartnerPhoto.value = false
+        monetizationRepository.clearQuota()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             CanvasStorage.clearHistory(context)
             try {
@@ -387,6 +396,18 @@ class DrawingViewModel(
             } catch (_: Exception) {}
         }
     }
+
+    fun refreshQuota() {
+        viewModelScope.launch {
+            monetizationRepository.refreshQuota()
+        }
+    }
+
+    suspend fun claimAdReward(): Result<QuotaStatusResponse> {
+        return monetizationRepository.claimAdReward()
+    }
+
+    fun getUserId(): String? = sessionManager.getUserId()
 
     suspend fun uploadDrawing(pngByteArray: ByteArray): Result<Unit> {
         _isSending.value = true

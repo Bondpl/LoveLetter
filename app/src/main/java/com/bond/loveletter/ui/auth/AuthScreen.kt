@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bond.loveletter.R
+import com.bond.loveletter.ui.legal.LegalLinks
 
 @Composable
 fun AuthScreen(
@@ -242,5 +243,8 @@ fun AuthScreen(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        LegalLinks()
     }
 }

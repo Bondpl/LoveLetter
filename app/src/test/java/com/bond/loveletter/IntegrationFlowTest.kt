@@ -20,6 +20,19 @@ class FakeLoveLetterApiService : LoveLetterApiService {
     var lastConfirmedRequest: ConfirmDrawingRequest? = null
     var mockLatestDrawingResponse: Response<GetDrawingResponse>? = null
     var mockS3DownloadResponse: Response<ResponseBody>? = null
+    var mockQuota: QuotaStatusResponse = QuotaStatusResponse(
+        isPro = false,
+        dailyFreeLimit = 2,
+        dailyFreeUsed = 0,
+        freeRemaining = 2,
+        adCredits = 0,
+        canSend = true,
+        nextFreeResetAt = "2026-12-05T00:00:00.000Z"
+    )
+    var mockPresignedError: Response<PresignedUrlResponse>? = null
+    var mockClaimAdRewardResponse: Response<AdRewardResponse>? = null
+    var mockVerifyPurchaseResponse: Response<VerifyPurchaseResponse>? = null
+    var lastVerifyPurchaseRequest: VerifyPurchaseRequest? = null
 
     override suspend fun registerAnonymous(request: AnonymousRegisterRequest): Response<AnonymousAuthResponse> {
         return Response.success(
@@ -60,6 +73,7 @@ class FakeLoveLetterApiService : LoveLetterApiService {
     }
 
     override suspend fun getPresignedUploadUrl(): Response<PresignedUrlResponse> {
+        mockPresignedError?.let { return it }
         return Response.success(
             PresignedUrlResponse(
                 s3Url = "https://s3.fake.amazonaws.com/drawings/pair/12345.png",
@@ -80,14 +94,47 @@ class FakeLoveLetterApiService : LoveLetterApiService {
         return Response.success(Unit)
     }
 
-    override suspend fun confirmDrawingUpload(request: ConfirmDrawingRequest): Response<MessageResponse> {
+    override suspend fun confirmDrawingUpload(request: ConfirmDrawingRequest): Response<ConfirmDrawingResponse> {
         lastConfirmedRequest = request
-        return Response.success(MessageResponse("Upload confirmed."))
+        val updatedQuota = mockQuota.copy(
+            dailyFreeUsed = mockQuota.dailyFreeUsed + 1,
+            freeRemaining = maxOf(0, mockQuota.freeRemaining - 1),
+            canSend = mockQuota.isPro || maxOf(0, mockQuota.freeRemaining - 1) > 0 || mockQuota.adCredits > 0
+        )
+        mockQuota = updatedQuota
+        return Response.success(ConfirmDrawingResponse("Upload confirmed.", updatedQuota))
     }
 
     override suspend fun getLatestDrawing(): Response<GetDrawingResponse> {
         return mockLatestDrawingResponse
             ?: Response.error(404, "{\"error\": \"No new drawings found\", \"status\": 404}".toResponseBody("application/json".toMediaTypeOrNull()))
+    }
+
+    override suspend fun getQuota(): Response<QuotaStatusResponse> {
+        return Response.success(mockQuota)
+    }
+
+    override suspend fun claimAdReward(): Response<AdRewardResponse> {
+        mockClaimAdRewardResponse?.let { return it }
+        val updated = mockQuota.copy(
+            adCredits = mockQuota.adCredits + 1,
+            canSend = true
+        )
+        mockQuota = updated
+        return Response.success(AdRewardResponse("Ad reward granted.", updated))
+    }
+
+    override suspend fun verifyPurchase(request: VerifyPurchaseRequest): Response<VerifyPurchaseResponse> {
+        lastVerifyPurchaseRequest = request
+        mockVerifyPurchaseResponse?.let { return it }
+        mockQuota = mockQuota.copy(isPro = true, canSend = true)
+        return Response.success(
+            VerifyPurchaseResponse(
+                isPro = true,
+                productId = request.productId,
+                pairId = "pair-uuid"
+            )
+        )
     }
 
     override suspend fun downloadImage(imageUrl: String): Response<ResponseBody> {
@@ -198,5 +245,65 @@ class IntegrationFlowTest {
         val resp = kotlinx.coroutines.runBlocking { fakeApi.getLatestDrawing() }
         assertEquals(404, resp.code())
         assertFalse(resp.isSuccessful)
+    }
+
+    @Test
+    fun testQuotaExceededErrorParsingAndMonetizationSerialization() {
+        val errorJson = """
+            {
+              "code": "QUOTA_EXCEEDED",
+              "error": "Daily free drawing limit reached. Watch a rewarded ad or upgrade to PRO to send more.",
+              "status": 403,
+              "details": {
+                "quota": {
+                  "isPro": false,
+                  "dailyFreeLimit": 2,
+                  "dailyFreeUsed": 2,
+                  "freeRemaining": 0,
+                  "adCredits": 0,
+                  "canSend": false,
+                  "nextFreeResetAt": "2026-12-05T00:00:00.000Z"
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = com.bond.loveletter.data.network.NetworkClient.json
+            .decodeFromString<ApiErrorResponse>(errorJson)
+
+        assertEquals(ApiErrorCode.QUOTA_EXCEEDED, parsed.apiErrorCode)
+        assertEquals(403, parsed.status)
+        assertNotNull(parsed.details?.quota)
+        assertFalse(parsed.details!!.quota!!.canSend)
+        assertEquals(0, parsed.details!!.quota!!.freeRemaining)
+    }
+
+    @Test
+    fun testRewardAndProPurchaseApiContract() {
+        val fakeApi = FakeLoveLetterApiService()
+        fakeApi.mockQuota = fakeApi.mockQuota.copy(
+            dailyFreeUsed = 2,
+            freeRemaining = 0,
+            adCredits = 0,
+            canSend = false
+        )
+
+        val rewardResp = kotlinx.coroutines.runBlocking { fakeApi.claimAdReward() }
+        assertTrue(rewardResp.isSuccessful)
+        assertEquals(1, rewardResp.body()!!.quota.adCredits)
+        assertTrue(rewardResp.body()!!.quota.canSend)
+
+        val verifyResp = kotlinx.coroutines.runBlocking {
+            fakeApi.verifyPurchase(
+                VerifyPurchaseRequest(
+                    purchaseToken = "play-token-123",
+                    productId = "loveletter_pro_lifetime"
+                )
+            )
+        }
+        assertTrue(verifyResp.isSuccessful)
+        assertTrue(verifyResp.body()!!.isPro)
+        assertEquals("loveletter_pro_lifetime", fakeApi.lastVerifyPurchaseRequest?.productId)
+        assertEquals("play-token-123", fakeApi.lastVerifyPurchaseRequest?.purchaseToken)
     }
 }

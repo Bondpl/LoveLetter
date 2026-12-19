@@ -1,5 +1,7 @@
 package com.bond.loveletter.data.repository
 
+import com.bond.loveletter.util.getStringSafe
+import com.bond.loveletter.R
 import com.bond.loveletter.data.crypto.CryptoManager
 import com.bond.loveletter.data.model.ApiErrorCode
 import com.bond.loveletter.data.model.ConfirmDrawingRequest
@@ -20,7 +22,8 @@ data class DrawingPayloadResult(
 
 class DrawingRepository(
     private val apiService: LoveLetterApiService,
-    private val sessionManager: SessionManager
+    private val sessionManager: SessionManager,
+    private val monetizationRepository: MonetizationRepository? = null
 ) {
 
     suspend fun sendDrawing(pngBytes: ByteArray): Result<Unit> {
@@ -54,12 +57,12 @@ class DrawingRepository(
         return try {
             val partnerPublicKey = sessionManager.getPartnerPublicKey()
             if (partnerPublicKey.isNullOrBlank()) {
-                return Result.failure(AppException.General("Cannot send: not paired with partner yet"))
+                return Result.failure(AppException.General(getStringSafe(R.string.error_not_paired_yet, "Cannot send: not paired with partner yet")))
             }
 
             val myPrivateKey = sessionManager.getMyPrivateKey()
             if (myPrivateKey.isNullOrBlank()) {
-                return Result.failure(AppException.General("Cannot send: missing cryptographic key"))
+                return Result.failure(AppException.General(getStringSafe(R.string.error_missing_key, "Encryption key is missing. Please pair again.")))
             }
 
             // 1. Encrypt payload bytes using ECDH + AES-GCM
@@ -74,8 +77,12 @@ class DrawingRepository(
             if (!presignedResponse.isSuccessful || presignedResponse.body() == null) {
                 val apiEx = presignedResponse.toApiException()
                 if (apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR) {
-                    sessionManager.clearSession("You are not in an active pair. Your partner has disconnected")
+                    sessionManager.clearSession(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected."))
+                    monetizationRepository?.clearQuota()
                     return Result.failure(AppException.PartnerDisconnected())
+                }
+                if (apiEx.errorCode == ApiErrorCode.QUOTA_EXCEEDED) {
+                    apiEx.quota?.let { monetizationRepository?.updateQuota(it) }
                 }
                 return Result.failure(apiEx)
             }
@@ -89,7 +96,7 @@ class DrawingRepository(
                 drawingBytes = requestBody
             )
             if (!s3Response.isSuccessful) {
-                return Result.failure(AppException.General("Upload failed with HTTP ${s3Response.code()}"))
+                return Result.failure(AppException.General(getStringSafe(R.string.error_upload_failed, "Upload failed (HTTP ${s3Response.code()})", s3Response.code())))
             }
 
             // 4. Confirm upload on backend with filekey and random iv
@@ -102,10 +109,18 @@ class DrawingRepository(
             if (!confirmResponse.isSuccessful) {
                 val apiEx = confirmResponse.toApiException()
                 if (apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR) {
-                    sessionManager.clearSession("You are not in an active pair. Your partner has disconnected")
+                    sessionManager.clearSession(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected."))
+                    monetizationRepository?.clearQuota()
                     return Result.failure(AppException.PartnerDisconnected())
                 }
+                if (apiEx.errorCode == ApiErrorCode.QUOTA_EXCEEDED) {
+                    apiEx.quota?.let { monetizationRepository?.updateQuota(it) }
+                }
                 return Result.failure(apiEx)
+            }
+
+            confirmResponse.body()?.quota?.let { updatedQuota ->
+                monetizationRepository?.updateQuota(updatedQuota)
             }
 
             Result.success(Unit)
@@ -127,7 +142,8 @@ class DrawingRepository(
             if (!response.isSuccessful || response.body() == null) {
                 val apiEx = response.toApiException()
                 if (apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR) {
-                    sessionManager.clearSession("You are not in an active pair. Your partner has disconnected")
+                    sessionManager.clearSession(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected."))
+                    monetizationRepository?.clearQuota()
                     return Result.failure(AppException.PartnerDisconnected())
                 }
                 return Result.failure(apiEx)
@@ -143,7 +159,7 @@ class DrawingRepository(
             // 2. Download encrypted payload from S3/Image URL
             val downloadResponse = apiService.downloadImage(drawingData.imageUrl)
             if (!downloadResponse.isSuccessful || downloadResponse.body() == null) {
-                return Result.failure(AppException.General("Failed to download image payload: HTTP ${downloadResponse.code()}"))
+                return Result.failure(AppException.General(getStringSafe(R.string.error_download_failed, "Download failed (HTTP ${downloadResponse.code()})", downloadResponse.code())))
             }
 
             val encryptedBytes = downloadResponse.body()!!.bytes()
@@ -151,12 +167,12 @@ class DrawingRepository(
             // 3. Decrypt using ECDH + AES-GCM
             val partnerPublicKey = sessionManager.getPartnerPublicKey()
             if (partnerPublicKey.isNullOrBlank()) {
-                return Result.failure(AppException.General("Missing partner public key to decrypt drawing"))
+                return Result.failure(AppException.General(getStringSafe(R.string.error_missing_key, "Encryption key is missing. Please pair again.")))
             }
 
             val myPrivateKey = sessionManager.getMyPrivateKey()
             if (myPrivateKey.isNullOrBlank()) {
-                return Result.failure(AppException.General("Missing private key to decrypt drawing"))
+                return Result.failure(AppException.General(getStringSafe(R.string.error_missing_key, "Encryption key is missing. Please pair again.")))
             }
 
             val decryptedBytes = CryptoManager.decryptDrawing(

@@ -1,5 +1,8 @@
 package com.bond.loveletter.data.repository
 
+import com.bond.loveletter.util.toUserFriendlyMessage
+import com.bond.loveletter.util.getStringSafe
+import com.bond.loveletter.R
 import com.bond.loveletter.data.model.*
 import com.bond.loveletter.data.network.LoveLetterApiService
 import com.bond.loveletter.data.storage.SessionManager
@@ -9,7 +12,8 @@ import com.bond.loveletter.util.toAppException
 
 class AuthRepository(
     private val apiService: LoveLetterApiService,
-    private val sessionManager: SessionManager
+    private val sessionManager: SessionManager,
+    private val monetizationRepository: MonetizationRepository? = null
 ) {
 
     suspend fun createPair(): Result<AnonymousAuthResponse> {
@@ -42,7 +46,7 @@ class AuthRepository(
     suspend fun joinPair(pairCode: String): Result<JoinPairResponse> {
         val cleanCode = pairCode.trim()
         if (cleanCode.length != 6) {
-            return Result.failure(AppException.General("Pair code must be 6 digits"))
+            return Result.failure(AppException.General(getStringSafe(R.string.error_pair_code_length, "Pair code must be 6 digits")))
         }
 
         return try {
@@ -82,17 +86,25 @@ class AuthRepository(
                         partnerPublicKey = statusData.partnerPublicKey,
                         pairId = statusData.pairId
                     )
+                    if (statusData.isPro) {
+                        monetizationRepository?.markProUnlocked()
+                    }
                 } else if (!statusData.isPaired && sessionManager.isPaired()) {
                     // Partner disconnected from the pair
                     sessionManager.clearSession()
+                    monetizationRepository?.clearQuota()
                 } else if (statusData.isPaired && !statusData.pairId.isNullOrBlank()) {
                     sessionManager.savePairId(statusData.pairId)
+                    if (statusData.isPro) {
+                        monetizationRepository?.markProUnlocked()
+                    }
                 }
                 Result.success(statusData)
             } else {
                 val apiEx = response.toApiException()
                 if ((apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR || apiEx.errorCode == ApiErrorCode.TOKEN_REVOKED) && sessionManager.isPaired()) {
-                    sessionManager.clearSession("Your partner has disconnected or session expired")
+                    sessionManager.clearSession(apiEx.toUserFriendlyMessage())
+                    monetizationRepository?.clearQuota()
                 }
                 Result.failure(apiEx)
             }
@@ -101,14 +113,21 @@ class AuthRepository(
         }
     }
 
+    // The local session is cleared only after the server confirms, otherwise the pair
+    // stays active on the server and the partner is never notified.
     suspend fun leavePair(): Result<Unit> {
         return try {
-            apiService.leavePair()
-            Result.success(Unit)
+            val response = apiService.leavePair()
+            // 401 means the token is no longer valid, so there is nothing left to leave
+            if (response.isSuccessful || response.code() == 401) {
+                sessionManager.clearSession()
+                monetizationRepository?.clearQuota()
+                Result.success(Unit)
+            } else {
+                Result.failure(response.toApiException())
+            }
         } catch (e: Exception) {
             Result.failure(e.toAppException())
-        } finally {
-            sessionManager.clearSession()
         }
     }
 
@@ -125,6 +144,7 @@ class AuthRepository(
                 val apiEx = response.toApiException()
                 if ((apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR || apiEx.errorCode == ApiErrorCode.TOKEN_REVOKED) && sessionManager.isPaired()) {
                     sessionManager.clearSession()
+                    monetizationRepository?.clearQuota()
                 }
                 Result.failure(apiEx)
             }

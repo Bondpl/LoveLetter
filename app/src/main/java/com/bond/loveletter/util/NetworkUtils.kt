@@ -4,6 +4,7 @@ import com.bond.loveletter.LoveLetterApplication
 import com.bond.loveletter.R
 import com.bond.loveletter.data.model.ApiErrorCode
 import com.bond.loveletter.data.model.ApiErrorResponse
+import com.bond.loveletter.data.model.QuotaStatusResponse
 import com.bond.loveletter.data.network.NetworkClient
 import retrofit2.Response
 import java.io.IOException
@@ -17,9 +18,10 @@ sealed class AppException(message: String, cause: Throwable? = null) : Exception
     data class Api(
         val errorCode: ApiErrorCode,
         val serverMessage: String,
-        val httpStatus: Int
+        val httpStatus: Int,
+        val quota: QuotaStatusResponse? = null
     ) : AppException(serverMessage)
-    data class PartnerDisconnected(val reason: String = "You are not in an active pair. Your partner has disconnected") : AppException(reason)
+    data class PartnerDisconnected(val reason: String = getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected.")) : AppException(reason)
     data class General(val errorText: String) : AppException(errorText)
 }
 
@@ -56,7 +58,8 @@ fun Throwable.toAppException(): AppException {
         return AppException.Network(this)
     }
 
-    return AppException.General(msg.ifBlank { "An unexpected error occurred" })
+    // Raw exception messages are technical and English only, so they are not shown to the user
+    return AppException.General(getStringSafe(R.string.error_unexpected, "Something went wrong. Please try again."))
 }
 
 fun <T> Response<T>.toApiException(): AppException.Api {
@@ -89,13 +92,14 @@ fun <T> Response<T>.toApiException(): AppException.Api {
     return AppException.Api(
         errorCode = code,
         serverMessage = message,
-        httpStatus = code()
+        httpStatus = code(),
+        quota = parsed?.details?.quota
     )
 }
 
-private fun getStringSafe(resId: Int, default: String): String {
+internal fun getStringSafe(resId: Int, default: String, vararg args: Any): String {
     return try {
-        LoveLetterApplication.instance.getString(resId)
+        LoveLetterApplication.instance.getString(resId, *args)
     } catch (_: Exception) {
         default
     }
@@ -113,15 +117,21 @@ fun Throwable.toUserFriendlyMessage(): String {
             ApiErrorCode.NOT_IN_PAIR -> getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected.")
             ApiErrorCode.RATE_LIMIT_EXCEEDED -> getStringSafe(R.string.error_rate_limit_exceeded, "You are doing this too fast. Please wait a minute.")
             ApiErrorCode.FILE_TOO_LARGE -> getStringSafe(R.string.error_file_too_large, "The image is too large to send.")
+            ApiErrorCode.QUOTA_EXCEEDED -> getStringSafe(R.string.error_quota_exceeded, "Daily free limit reached. Watch an ad or upgrade to PRO.")
+            ApiErrorCode.AD_REWARD_COOLDOWN -> getStringSafe(R.string.error_ad_reward_cooldown, "Please wait a few seconds before watching another rewarded ad.")
+            ApiErrorCode.AD_REWARD_LIMIT_REACHED -> getStringSafe(R.string.error_ad_reward_limit_reached, "Daily ad reward limit reached. Try again tomorrow or unlock PRO.")
+            ApiErrorCode.INVALID_PURCHASE -> getStringSafe(R.string.error_invalid_purchase, "Purchase could not be verified.")
+            ApiErrorCode.PURCHASE_VERIFICATION_FAILED -> getStringSafe(R.string.error_purchase_verification_failed, "Unable to verify purchase right now. Please try restoring it shortly.")
+            ApiErrorCode.BILLING_NOT_CONFIGURED -> getStringSafe(R.string.error_billing_not_configured, "Store verification is temporarily unavailable.")
             ApiErrorCode.TOKEN_REVOKED -> getStringSafe(R.string.error_token_revoked, "Session expired. Please connect again.")
             ApiErrorCode.UNAUTHORIZED -> getStringSafe(R.string.error_unauthorized, "Authentication failed. Please reconnect.")
-            ApiErrorCode.VALIDATION_ERROR -> appEx.serverMessage.ifBlank { getStringSafe(R.string.error_validation_default, "Invalid request data.") }
+            ApiErrorCode.VALIDATION_ERROR -> getStringSafe(R.string.error_validation_default, "Invalid request data.")
             ApiErrorCode.INTERNAL_ERROR -> getStringSafe(R.string.error_internal_default, "Server error. Please try again later.")
             else -> {
                 if (appEx.httpStatus in 500..599) {
                     getStringSafe(R.string.error_server_unavailable, "Server is currently unavailable. Please try again later.")
                 } else {
-                    appEx.serverMessage.ifBlank { getStringSafe(R.string.error_unexpected, "Something went wrong. Please try again.") }
+                    getStringSafe(R.string.error_unexpected, "Something went wrong. Please try again.")
                 }
             }
         }

@@ -15,6 +15,14 @@ val localProperties = Properties().apply {
 }
 
 val serverUrl = localProperties.getProperty("MY_EU_SERVER_URL") ?: "https://api.your-domain.com"
+val admobAppId = localProperties.getProperty("ADMOB_APP_ID")
+    ?: "ca-app-pub-3209000676237141~6027945509"
+val admobRewardedAdUnitIdDebug = localProperties.getProperty("ADMOB_REWARDED_AD_UNIT_ID_DEBUG")
+    ?: "ca-app-pub-3940256099942544/5224354917"
+val admobRewardedAdUnitIdRelease = localProperties.getProperty("ADMOB_REWARDED_AD_UNIT_ID")
+    ?: "ca-app-pub-3209000676237141/7737060106"
+val proProductId = localProperties.getProperty("GOOGLE_PLAY_PRO_PRODUCT_ID")
+    ?: "loveletter_pro_lifetime"
 
 android {
     namespace = "com.bond.loveletter"
@@ -33,13 +41,20 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        buildConfigField("String", "PRO_PRODUCT_ID", "\"$proProductId\"")
+        manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdDebug\"")
+        }
         getByName("release") {
+            buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdRelease\"")
             optimization {
-                enable = false
+                enable = true
             }
+            isShrinkResources = true
         }
     }
     compileOptions {
@@ -79,4 +94,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
+    implementation(libs.play.services.ads)
+    implementation(libs.billing.ktx)
+    implementation(libs.user.messaging.platform)
 }

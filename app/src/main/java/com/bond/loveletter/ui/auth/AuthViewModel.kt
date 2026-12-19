@@ -8,6 +8,7 @@ import com.bond.loveletter.data.repository.AuthRepository
 import com.bond.loveletter.data.storage.AuthState
 import com.bond.loveletter.data.storage.SessionManager
 import com.bond.loveletter.di.NetworkModule
+import com.bond.loveletter.util.getStringSafe
 import com.bond.loveletter.util.toUserFriendlyMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,8 +79,18 @@ class AuthViewModel : ViewModel() {
     }
 
     fun leavePair() {
+        if (_isLoading.value) return
+        _isLoading.value = true
+        _errorMessage.value = null
         viewModelScope.launch {
-            authRepository.leavePair()
+            val result = authRepository.leavePair()
+            _isLoading.value = false
+            result.onFailure {
+                _errorMessage.value = getStringSafe(
+                    R.string.error_disconnect_failed,
+                    "Could not disconnect. Check your connection and try again."
+                )
+            }
         }
     }
 }

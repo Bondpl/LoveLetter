@@ -8,21 +8,21 @@
     <!-- Auth Screen -->
     <string name="auth_subtitle">Rysuj i wymieniaj zaszyfrowane wiadomości ze swoją drugą połówką na ekranie głównym.</string>
     <string name="auth_start_new_pair_title">Utwórz nową parę</string>
-    <string name="auth_start_new_pair_subtitle">Wygeneruj kod pary, aby połączyć się z partnerem.</string>
+    <string name="auth_start_new_pair_subtitle">Wygeneruj kod pary i udostępnij go, aby się połączyć.</string>
     <string name="auth_btn_create_pair">Utwórz kod pary</string>
     <string name="auth_divider_or">LUB</string>
     <string name="auth_join_pair_title">Dołącz do pary</string>
-    <string name="auth_join_pair_subtitle">Wpisz 6-cyfrowy kod otrzymany od partnera.</string>
+    <string name="auth_join_pair_subtitle">Wpisz otrzymany 6-cyfrowy kod.</string>
     <string name="auth_pair_code_label">6-cyfrowy kod pary</string>
     <string name="auth_btn_connect">Połącz</string>
     <string name="error_pair_code_length">Kod pary musi mieć 6 cyfr</string>
 
     <!-- Waiting Screen -->
-    <string name="waiting_title">Oczekiwanie na partnera</string>
-    <string name="waiting_subtitle">Udostępnij ten 6-cyfrowy kod swojemu partnerowi, aby mógł się połączyć:</string>
+    <string name="waiting_title">Oczekiwanie na połączenie</string>
+    <string name="waiting_subtitle">Udostępnij ten 6-cyfrowy kod, aby się połączyć:</string>
     <string name="waiting_code_expires">Kod wygasa za 10 minut</string>
     <string name="waiting_btn_copy_code">Kopiuj kod</string>
-    <string name="waiting_status_waiting">Oczekiwanie na wpisanie kodu przez partnera&#8230;</string>
+    <string name="waiting_status_waiting">Oczekiwanie na wpisanie kodu&#8230;</string>
     <string name="waiting_btn_cancel_pairing">Anuluj łączenie</string>
     <string name="toast_pair_code_copied">Skopiowano kod pary do schowka</string>
 
@@ -45,74 +45,121 @@
     <string name="color_picker_rgb_format">RGB(%1$d, %2$d, %3$d)</string>
 
     <!-- Main Screen & Dialogs -->
-    <string name="topbar_partners_art">Rysunek partnera</string>
-    <string name="topbar_partners_photo">Zdjęcie partnera</string>
-    <string name="topbar_partners_photo_view_once">Zdjęcie partnera \u2460</string>
+    <string name="topbar_partners_art">Otrzymany rysunek</string>
+    <string name="topbar_partners_photo">Otrzymane zdjęcie</string>
+    <string name="topbar_partners_photo_view_once">Otrzymane zdjęcie \u2460</string>
     <string name="topbar_btn_disconnect">Rozłącz</string>
     <string name="dialog_disconnect_title">Rozłącz parę</string>
     <string name="dialog_disconnect_message">Czy na pewno chcesz się rozłączyć? Aby połączyć się ponownie, będzie potrzebny nowy kod.</string>
-    <string name="toast_partner_disconnected">Twój partner rozłączył parę</string>
+    <string name="toast_partner_disconnected">Para została rozłączona</string>
     <string name="toast_drawing_sent">Rysunek wysłany!</string>
     <string name="toast_photo_sent">Zdjęcie wysłane!</string>
     <string name="toast_view_once_photo_sent">Wysłano zdjęcie jednorazowe!</string>
-    <string name="toast_failed_decode_photo">Nie udało się otworzyć wybranego zdjęcia</string>
-    <string name="toast_failed_process_photo">Nie udało się przetworzyć zdjęcia</string>
+    <string name="toast_failed_decode_photo">Nie udało się otworzyć wybranego zdjęcia. Spróbuj wybrać inne.</string>
+    <string name="toast_failed_process_photo">Nie udało się przetworzyć zdjęcia. Spróbuj wybrać inne.</string>
     <string name="toast_drawing_saved_gallery">Zapisano rysunek w galerii!</string>
     <string name="toast_drawing_save_failed">Nie udało się zapisać rysunku</string>
     <string name="toast_photo_saved_gallery">Zapisano zdjęcie w galerii!</string>
     <string name="toast_photo_save_failed">Nie udało się zapisać zdjęcia</string>
-    <string name="dialog_partner_art_title">Rysunek partnera</string>
-    <string name="dialog_partner_photo_title">Zdjęcie partnera</string>
+    <string name="dialog_partner_art_title">Otrzymany rysunek</string>
+    <string name="dialog_partner_photo_title">Otrzymane zdjęcie</string>
     <string name="dialog_partner_photo_view_once_subtitle">Zdjęcie jednorazowe — zniknie po zamknięciu</string>
-    <string name="dialog_loading_drawing">Ładowanie rysunku partnera&#8230;</string>
-    <string name="dialog_loading_photo">Ładowanie zdjęcia partnera&#8230;</string>
+    <string name="dialog_loading_drawing">Ładowanie rysunku&#8230;</string>
+    <string name="dialog_loading_photo">Ładowanie zdjęcia&#8230;</string>
     <string name="dialog_btn_back_to_canvas">Wróć do rysowania</string>
     <string name="dialog_photo_preview_title">Podgląd zdjęcia</string>
     <string name="dialog_photo_preview_view_once_title">Wyświetl tylko raz</string>
-    <string name="dialog_photo_preview_view_once_desc_on">Zniknie, gdy partner wyświetli je jeden raz</string>
-    <string name="dialog_photo_preview_view_once_desc_off">Standardowe zdjęcie — partner może oglądać je wielokrotnie</string>
+    <string name="dialog_photo_preview_view_once_desc_on">Zniknie po jednym wyświetleniu</string>
+    <string name="dialog_photo_preview_view_once_desc_off">Standardowe zdjęcie — można je oglądać wielokrotnie</string>
     <string name="dialog_photo_preview_btn_send">Wyślij zdjęcie</string>
     <string name="cd_download_to_phone">Zapisz na telefonie</string>
     <string name="cd_download_photo_to_phone">Zapisz zdjęcie na telefonie</string>
-    <string name="cd_full_screen_partner_drawing">Pełny ekran rysunku partnera</string>
-    <string name="cd_full_screen_partner_photo">Pełny ekran zdjęcia partnera</string>
+    <string name="cd_full_screen_partner_drawing">Pełny ekran otrzymanego rysunku</string>
+    <string name="cd_full_screen_partner_photo">Pełny ekran otrzymanego zdjęcia</string>
     <string name="cd_photo_preview">Podgląd zdjęcia</string>
 
     <!-- Widget -->
     <string name="widget_waiting_on_letter">Czekam na wiadomość&#8230;</string>
-    <string name="widget_description">Wyświetla na ekranie głównym najnowszy rysunek lub wiadomość od Twojego partnera.</string>
+    <string name="widget_description">Wyświetla na ekranie głównym najnowszy otrzymany rysunek lub wiadomość.</string>
     <string name="cd_widget_drawing">Rysunek LoveLetter</string>
 
     <!-- Notifications -->
     <string name="notif_channel_name">Powiadomienia LoveLetter</string>
     <string name="notif_channel_desc">Powiadomienia o nowych rysunkach i statusie pary</string>
     <string name="notif_new_drawing_title">Nowy rysunek</string>
-    <string name="notif_new_drawing_body">Twój partner przesłał Ci nowy rysunek!</string>
+    <string name="notif_new_drawing_body">Masz nowy rysunek!</string>
     <string name="notif_new_photo_title">Nowe zdjęcie</string>
-    <string name="notif_new_photo_body">Twój partner przesłał Ci zdjęcie!</string>
+    <string name="notif_new_photo_body">Masz nowe zdjęcie!</string>
     <string name="notif_view_once_photo_title">Zdjęcie jednorazowe</string>
-    <string name="notif_view_once_photo_body">Twój partner przysłał zdjęcie do jednorazowego wyświetlenia!</string>
+    <string name="notif_view_once_photo_body">Masz nowe zdjęcie do jednorazowego wyświetlenia!</string>
     <string name="notif_partner_left_title">LoveLetter</string>
-    <string name="notif_partner_left_body">Twój partner opuścił parę</string>
-    <string name="notif_partner_joined_title">LoveLetter</string>
-    <string name="notif_partner_joined_body">Twój partner połączył się z parą!</string>
+    <string name="notif_partner_left_body">Para została rozłączona</string>
+    <string name="notif_pro_unlocked_title">LoveLetter PRO</string>
+    <string name="notif_pro_unlocked_body">LoveLetter PRO jest odblokowane dla Waszej pary!</string>
     <string name="notif_new_update_title">Nowa wiadomość</string>
-    <string name="notif_new_update_body">Twój partner przesłał aktualizację!</string>
+    <string name="notif_new_update_body">Masz nową wiadomość!</string>
     <string name="notif_fallback_update_body">Masz nową wiadomość w LoveLetter!</string>
 
     <!-- Network & Errors -->
     <string name="error_no_internet">Brak połączenia z internetem. Sprawdź swoją sieć.</string>
     <string name="error_timeout">Przekroczono czas oczekiwania. Spróbuj ponownie.</string>
     <string name="error_pair_not_found">Nieprawidłowy lub wygasły kod pary.</string>
-    <string name="error_pair_full">Do tej pary dołączył już partner.</string>
+    <string name="error_pair_full">Ta para jest już pełna.</string>
     <string name="error_pair_race_condition">Ta para została przed chwilą zajęta.</string>
-    <string name="error_not_in_pair">Nie masz aktywnej pary. Twój partner się rozłączył.</string>
+    <string name="error_not_in_pair">Nie masz aktywnej pary. Została rozłączona.</string>
     <string name="error_rate_limit_exceeded">Wysyłasz zbyt często. Odczekaj chwilę.</string>
     <string name="error_file_too_large">Zdjęcie jest za duże do wysłania.</string>
+    <string name="error_quota_exceeded">Osiągnięto dzienny limit darmowych wysyłek. Obejrzyj reklamę lub przejdź na PRO.</string>
+    <string name="error_ad_reward_cooldown">Odczekaj kilka sekund przed obejrzeniem kolejnej reklamy.</string>
+    <string name="error_ad_reward_limit_reached">Osiągnięto dzienny limit nagród z reklam. Spróbuj jutro lub odblokuj PRO.</string>
+    <string name="error_invalid_purchase">Nie udało się zweryfikować zakupu.</string>
+    <string name="error_purchase_verification_failed">Nie można teraz zweryfikować zakupu. Spróbuj przywrócić zakup za chwilę.</string>
+    <string name="error_billing_not_configured">Weryfikacja sklepu jest chwilowo niedostępna.</string>
     <string name="error_token_revoked">Sesja wygasła. Połącz się ponownie.</string>
     <string name="error_unauthorized">Błąd autoryzacji. Połącz się ponownie.</string>
     <string name="error_validation_default">Nieprawidłowe dane.</string>
     <string name="error_internal_default">Błąd serwera. Spróbuj ponownie później.</string>
     <string name="error_server_unavailable">Serwer jest chwilowo niedostępny. Spróbuj ponownie za chwilę.</string>
+    <string name="error_disconnect_failed">Nie udało się rozłączyć. Sprawdź połączenie i spróbuj ponownie.</string>
     <string name="error_unexpected">Wystąpił nieoczekiwany błąd. Spróbuj ponownie.</string>
+    <string name="error_not_paired_yet">Nie można wysłać: para nie jest jeszcze połączona</string>
+    <string name="error_missing_key">Brak klucza szyfrującego. Połącz parę ponownie.</string>
+    <string name="error_upload_failed">Nie udało się wysłać (HTTP %1$d)</string>
+    <string name="error_download_failed">Nie udało się pobrać (HTTP %1$d)</string>
+
+    <!-- Monetyzacja: Limity, Reklamy z nagrodą i PRO -->
+    <string name="pro_badge_short">\u2726 PRO</string>
+    <string name="pro_badge_label">\u2726 LoveLetter PRO</string>
+    <string name="quota_pill_remaining">Limit: %1$d</string>
+    <string name="quota_pill_empty">0 \u2022 Dodaj</string>
+    <string name="pro_active_title">LoveLetter PRO aktywne</string>
+    <string name="pro_active_subtitle">Macie nielimitowane rysunki i zdjęcia bez reklam.</string>
+    <string name="quota_sheet_title">Wysyłaj więcej wiadomości</string>
+    <string name="quota_sheet_subtitle">Obejrzyj krótką reklamę, aby zyskać dodatkową wysyłkę, lub odblokuj PRO dla całej pary.</string>
+    <string name="quota_sheet_limit_title">Dzienny limit wyczerpany</string>
+    <string name="quota_sheet_limit_subtitle">Wykorzystano dzisiejsze darmowe wysyłki. Obejrzyj reklamę za +1 wysyłkę lub odblokuj LoveLetter PRO bez limitów.</string>
+    <string name="quota_free_today_label">Darmowe dzisiaj</string>
+    <string name="reward_ad_card_title">Obejrzyj krótką reklamę</string>
+    <string name="reward_ad_card_desc">Otrzymasz +1 dodatkową wysyłkę rysunku lub zdjęcia od razu po obejrzeniu.</string>
+    <string name="reward_ad_btn">Obejrzyj reklamę (+1)</string>
+    <string name="reward_ad_btn_unavailable">Najpierw wykorzystaj wysyłki</string>
+    <string name="reward_ad_unavailable_hint">Masz jeszcze dostępne wysyłki. Kolejną reklamę obejrzysz, gdy licznik spadnie do 0.</string>
+    <string name="reward_ad_loading">Ładowanie reklamy&#8230;</string>
+    <string name="reward_ad_earned_toast">Dodano +1 wysyłkę!</string>
+    <string name="reward_ad_failed_toast">Reklama nie jest teraz dostępna. Spróbuj ponownie za chwilę.</string>
+    <string name="pro_card_title">LoveLetter PRO</string>
+    <string name="pro_lifetime_tag">Na zawsze dla pary</string>
+    <string name="pro_card_desc">Jednorazowy zakup odblokowuje nielimitowane rysunki i zdjęcia dla całej pary.</string>
+    <string name="pro_btn_unlock">Odblokuj PRO</string>
+    <string name="pro_btn_unlock_with_price">Odblokuj PRO \u2022 %1$s</string>
+    <string name="pro_purchasing">Przetwarzanie&#8230;</string>
+    <string name="pro_btn_restore">Przywróć zakup</string>
+    <string name="pro_unlocked_toast">Odblokowano LoveLetter PRO dla Waszej pary!</string>
+    <string name="pro_purchase_pending_toast">Zakup oczekuje na zatwierdzenie. Wersja PRO aktywuje się automatycznie po opłaceniu.</string>
+    <string name="pro_no_purchases_to_restore_toast">Nie znaleziono wcześniejszego zakupu PRO na tym koncie Google.</string>
+    <string name="pro_store_unavailable_toast">Płatności Google Play są chwilowo niedostępne. Spróbuj ponownie później.</string>
+
+    <!-- Legal -->
+    <string name="legal_privacy_policy">Polityka prywatności</string>
+    <string name="legal_ad_privacy_options">Opcje prywatności reklam</string>
 </resources>

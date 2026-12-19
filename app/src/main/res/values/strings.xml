@@ -55,8 +55,8 @@
     <string name="toast_drawing_sent">Drawing sent!</string>
     <string name="toast_photo_sent">Photo sent!</string>
     <string name="toast_view_once_photo_sent">View-once photo sent!</string>
-    <string name="toast_failed_decode_photo">Failed to decode selected photo</string>
-    <string name="toast_failed_process_photo">Failed to process photo</string>
+    <string name="toast_failed_decode_photo">Couldn\'t open selected photo. Please choose another one.</string>
+    <string name="toast_failed_process_photo">Couldn\'t process photo. Please choose another one.</string>
     <string name="toast_drawing_saved_gallery">Drawing saved to gallery!</string>
     <string name="toast_drawing_save_failed">Failed to save drawing</string>
     <string name="toast_photo_saved_gallery">Photo saved to gallery!</string>
@@ -94,8 +94,8 @@
     <string name="notif_view_once_photo_body">Your partner sent you a view-once photo!</string>
     <string name="notif_partner_left_title">LoveLetter</string>
     <string name="notif_partner_left_body">Your partner has left the pair</string>
-    <string name="notif_partner_joined_title">LoveLetter</string>
-    <string name="notif_partner_joined_body">Your partner has joined the pair!</string>
+    <string name="notif_pro_unlocked_title">LoveLetter PRO</string>
+    <string name="notif_pro_unlocked_body">Your partner unlocked LoveLetter PRO for both of you!</string>
     <string name="notif_new_update_title">New Update</string>
     <string name="notif_new_update_body">Your partner sent an update!</string>
     <string name="notif_fallback_update_body">You have a new update!</string>
@@ -109,10 +109,57 @@
     <string name="error_not_in_pair">You are not in an active pair. Your partner has disconnected.</string>
     <string name="error_rate_limit_exceeded">You are doing this too fast. Please wait a minute.</string>
     <string name="error_file_too_large">The image is too large to send.</string>
+    <string name="error_quota_exceeded">Daily free limit reached. Watch a rewarded ad or upgrade to PRO.</string>
+    <string name="error_ad_reward_cooldown">Please wait a few seconds before watching another rewarded ad.</string>
+    <string name="error_ad_reward_limit_reached">Daily ad reward limit reached. Try again tomorrow or unlock PRO.</string>
+    <string name="error_invalid_purchase">Purchase could not be verified.</string>
+    <string name="error_purchase_verification_failed">Unable to verify purchase right now. Please try restoring it shortly.</string>
+    <string name="error_billing_not_configured">Store verification is temporarily unavailable.</string>
     <string name="error_token_revoked">Session expired. Please connect again.</string>
     <string name="error_unauthorized">Authentication failed. Please reconnect.</string>
     <string name="error_validation_default">Invalid request data.</string>
     <string name="error_internal_default">Server error. Please try again later.</string>
     <string name="error_server_unavailable">Server is currently unavailable. Please try again later.</string>
+    <string name="error_disconnect_failed">Could not disconnect. Check your connection and try again.</string>
     <string name="error_unexpected">Something went wrong. Please try again.</string>
+    <string name="error_not_paired_yet">Cannot send: not paired with partner yet</string>
+    <string name="error_missing_key">Encryption key is missing. Please pair again.</string>
+    <string name="error_upload_failed">Upload failed (HTTP %1$d)</string>
+    <string name="error_download_failed">Download failed (HTTP %1$d)</string>
+
+    <!-- Monetization: Quota, Rewarded Ads & PRO -->
+    <string name="pro_badge_short">\u2726 PRO</string>
+    <string name="pro_badge_label">\u2726 LoveLetter PRO</string>
+    <string name="quota_pill_remaining">%1$d left</string>
+    <string name="quota_pill_empty">0 \u2022 Add</string>
+    <string name="pro_active_title">LoveLetter PRO Active</string>
+    <string name="pro_active_subtitle">You and your partner have unlimited daily drawings and photos with no ads.</string>
+    <string name="quota_sheet_title">Send More LoveLetters</string>
+    <string name="quota_sheet_subtitle">Watch a short rewarded ad for an instant credit, or unlock PRO for your pair forever.</string>
+    <string name="quota_sheet_limit_title">Daily Free Limit Reached</string>
+    <string name="quota_sheet_limit_subtitle">You\'ve used today\'s free sends. Watch a rewarded ad for +1 send or unlock LoveLetter PRO for unlimited sends.</string>
+    <string name="quota_free_today_label">Free sends today</string>
+    <string name="reward_ad_card_title">Watch a Short Ad</string>
+    <string name="reward_ad_card_desc">Earn +1 extra drawing or photo send immediately after watching.</string>
+    <string name="reward_ad_btn">Watch Ad (+1 Send)</string>
+    <string name="reward_ad_btn_unavailable">Use remaining sends first</string>
+    <string name="reward_ad_unavailable_hint">You already have sends available. You can watch another ad once you reach 0.</string>
+    <string name="reward_ad_loading">Loading ad&#8230;</string>
+    <string name="reward_ad_earned_toast">+1 send credit added!</string>
+    <string name="reward_ad_failed_toast">Ad is not available right now. Please try again in a moment.</string>
+    <string name="pro_card_title">LoveLetter PRO</string>
+    <string name="pro_lifetime_tag">Lifetime Pair</string>
+    <string name="pro_card_desc">One-time purchase unlocks unlimited drawings &amp; photos for both you and your partner.</string>
+    <string name="pro_btn_unlock">Unlock PRO</string>
+    <string name="pro_btn_unlock_with_price">Unlock PRO \u2022 %1$s</string>
+    <string name="pro_purchasing">Processing&#8230;</string>
+    <string name="pro_btn_restore">Restore Purchase</string>
+    <string name="pro_unlocked_toast">LoveLetter PRO unlocked for your pair!</string>
+    <string name="pro_purchase_pending_toast">Purchase is pending approval. PRO will activate automatically once completed.</string>
+    <string name="pro_no_purchases_to_restore_toast">No previous PRO purchase found on this Google account.</string>
+    <string name="pro_store_unavailable_toast">Google Play Billing is unavailable right now. Please try again later.</string>
+
+    <!-- Legal -->
+    <string name="legal_privacy_policy">Privacy Policy</string>
+    <string name="legal_ad_privacy_options">Ad privacy options</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.bond.loveletter
 
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
@@ -17,7 +18,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -40,9 +43,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.bond.loveletter.data.model.ApiErrorCode
 import com.bond.loveletter.data.storage.AuthState
 import com.bond.loveletter.data.storage.CanvasStorage
 import com.bond.loveletter.di.NetworkModule
+import com.bond.loveletter.monetization.AdConsent
+import com.bond.loveletter.monetization.BillingUiEvent
 import com.bond.loveletter.notification.DrawingUpdateBus
 import com.bond.loveletter.notification.FCMTokenManager
 import com.bond.loveletter.ui.auth.AuthScreen
@@ -53,7 +59,9 @@ import com.bond.loveletter.ui.drawing.DrawingAction
 import com.bond.loveletter.ui.drawing.DrawingCanvas
 import com.bond.loveletter.ui.drawing.DrawingViewModel
 import com.bond.loveletter.ui.drawing.flattenedColors
+import com.bond.loveletter.ui.monetization.MonetizationBottomSheet
 import com.bond.loveletter.ui.theme.LoveLetterTheme
+import com.bond.loveletter.util.AppException
 import com.bond.loveletter.util.ImageCompressor
 import com.bond.loveletter.util.saveImageToGallery
 import com.bond.loveletter.util.savePhotoToGallery
@@ -65,6 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
     private val authViewModel: AuthViewModel by viewModels()
     private val drawingViewModel: DrawingViewModel by viewModels()
     private lateinit var fcmTokenManager: FCMTokenManager
@@ -78,6 +87,11 @@ class MainActivity : ComponentActivity() {
 
         fcmTokenManager = FCMTokenManager(this)
         fcmTokenManager.requestNotificationPermission()
+        NetworkModule.getBillingManager(this).startConnection()
+        // Ads (WebView + SDK init) are heavy on the main thread, so wait until the first frame is drawn
+        window.decorView.postDelayed({
+            AdConsent.gather(this) { NetworkModule.getRewardedAdManager(this).initialize() }
+        }, 1500)
         fcmTokenManager.requestFCMToken(
             onSuccess = { token ->
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -106,6 +120,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // AuthScreen shows errors itself, the other screens need a toast
+                LaunchedEffect(authErrorMessage) {
+                    val message = authErrorMessage
+                    if (message != null && authState !is AuthState.Unauthenticated) {
+                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                        authViewModel.clearError()
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -125,10 +148,7 @@ class MainActivity : ComponentActivity() {
                         is AuthState.WaitingForPartner -> {
                             WaitingScreen(
                                 pairCode = state.pairCode,
-                                onCancelPair = {
-                                    drawingViewModel.clearAll(this@MainActivity)
-                                    authViewModel.leavePair()
-                                },
+                                onCancelPair = { authViewModel.leavePair() },
                                 modifier = Modifier.safeDrawingPadding()
                             )
                         }
@@ -136,10 +156,7 @@ class MainActivity : ComponentActivity() {
                         is AuthState.Paired -> {
                             DrawingMainScreen(
                                 drawingViewModel = drawingViewModel,
-                                onDisconnectPair = {
-                                    drawingViewModel.clearAll(this@MainActivity)
-                                    authViewModel.leavePair()
-                                }
+                                onDisconnectPair = { authViewModel.leavePair() }
                             )
                         }
                     }
@@ -203,6 +220,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             drawingViewModel.fetchLatestDrawing()
+            drawingViewModel.refreshQuota()
+            NetworkModule.getBillingManager(this).queryActivePurchases(notifyIfNone = false)
         }
     }
 }
@@ -224,9 +243,20 @@ fun DrawingMainScreen(
     val isSendingPhoto by drawingViewModel.isSendingPhoto.collectAsStateWithLifecycle()
     val canUndo by drawingViewModel.canUndo.collectAsStateWithLifecycle()
     val canRedo by drawingViewModel.canRedo.collectAsStateWithLifecycle()
+    val quota by drawingViewModel.quota.collectAsStateWithLifecycle()
     val graphicsLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    val rewardedAdManager = remember { NetworkModule.getRewardedAdManager(context) }
+    val billingManager = remember { NetworkModule.getBillingManager(context) }
+    val proFormattedPrice by billingManager.proFormattedPrice.collectAsStateWithLifecycle()
+    val isPurchasing by billingManager.isPurchasing.collectAsStateWithLifecycle()
+    val isAdLoading by rewardedAdManager.isLoadingAd.collectAsStateWithLifecycle()
+
+    var showMonetizationSheet by remember { mutableStateOf(false) }
+    var limitReachedTrigger by remember { mutableStateOf(false) }
+    var isWatchingOrClaimingAd by remember { mutableStateOf(false) }
 
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
     val exitToastMessage = stringResource(R.string.press_back_again_to_exit)
@@ -295,8 +325,7 @@ fun DrawingMainScreen(
                         Toast.makeText(context, context.getString(R.string.toast_failed_decode_photo), Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
-                    val msg = e.localizedMessage ?: context.getString(R.string.toast_failed_process_photo)
-                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.toast_failed_process_photo), Toast.LENGTH_LONG).show()
                 } finally {
                     isProcessingPhoto = false
                 }
@@ -308,6 +337,29 @@ fun DrawingMainScreen(
         drawingViewModel.loadSavedHistory(context)
         drawingViewModel.loadCachedImage(context)
         drawingViewModel.fetchLatestDrawing()
+        drawingViewModel.refreshQuota()
+        // Restores PRO right after pairing, without waiting for the next resume
+        billingManager.queryActivePurchases(notifyIfNone = false)
+    }
+
+    LaunchedEffect(billingManager) {
+        billingManager.events.collect { event ->
+            when (event) {
+                is BillingUiEvent.ProUnlocked -> {
+                    limitReachedTrigger = false
+                    Toast.makeText(context, context.getString(R.string.pro_unlocked_toast), Toast.LENGTH_SHORT).show()
+                }
+                is BillingUiEvent.PurchasePending -> {
+                    Toast.makeText(context, context.getString(R.string.pro_purchase_pending_toast), Toast.LENGTH_LONG).show()
+                }
+                is BillingUiEvent.NoPurchasesToRestore -> {
+                    Toast.makeText(context, context.getString(R.string.pro_no_purchases_to_restore_toast), Toast.LENGTH_SHORT).show()
+                }
+                is BillingUiEvent.Error -> {
+                    Toast.makeText(context, event.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     LaunchedEffect(downloadedImage) {
@@ -820,6 +872,12 @@ fun DrawingMainScreen(
 
                         Button(
                             onClick = {
+                                val currentQuota = quota
+                                if (currentQuota != null && !currentQuota.canSend) {
+                                    limitReachedTrigger = true
+                                    showMonetizationSheet = true
+                                    return@Button
+                                }
                                 val bytes = pendingPhotoBytes
                                 val isOnce = isPreviewPhotoViewOnce
                                 if (bytes != null) {
@@ -836,8 +894,13 @@ fun DrawingMainScreen(
                                             ).show()
                                         }
                                         result.onFailure { error ->
-                                            val msg = error.toUserFriendlyMessage()
-                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            if (error is AppException.Api && error.errorCode == ApiErrorCode.QUOTA_EXCEEDED) {
+                                                limitReachedTrigger = true
+                                                showMonetizationSheet = true
+                                            } else {
+                                                val msg = error.toUserFriendlyMessage()
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            }
                                         }
                                     }
                                 }
@@ -870,56 +933,200 @@ fun DrawingMainScreen(
         }
     }
 
+    if (showMonetizationSheet) {
+        MonetizationBottomSheet(
+            quota = quota,
+            limitReachedTrigger = limitReachedTrigger,
+            proFormattedPrice = proFormattedPrice,
+            isWatchingOrClaimingAd = isWatchingOrClaimingAd,
+            isAdLoading = isAdLoading,
+            isPurchasing = isPurchasing,
+            onWatchAd = {
+                if (quota == null || quota?.canSend == true) {
+                    return@MonetizationBottomSheet
+                }
+                val activity = context as? Activity
+                if (activity == null) {
+                    Toast.makeText(context, context.getString(R.string.reward_ad_failed_toast), Toast.LENGTH_SHORT).show()
+                    return@MonetizationBottomSheet
+                }
+                isWatchingOrClaimingAd = true
+                rewardedAdManager.showRewardedAd(
+                    activity = activity,
+                    userId = drawingViewModel.getUserId(),
+                    onRewardEarned = {
+                        scope.launch {
+                            val rewardResult = drawingViewModel.claimAdReward()
+                            isWatchingOrClaimingAd = false
+                            rewardResult.onSuccess {
+                                limitReachedTrigger = false
+                                showMonetizationSheet = false
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.reward_ad_earned_toast),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.toUserFriendlyMessage(), Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    },
+                    onAdFailed = {
+                        isWatchingOrClaimingAd = false
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.reward_ad_failed_toast),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onAdDismissed = { earned ->
+                        if (!earned) {
+                            isWatchingOrClaimingAd = false
+                        }
+                    }
+                )
+            },
+            onBuyPro = {
+                val activity = context as? Activity
+                if (activity != null) {
+                    billingManager.launchProPurchase(
+                        activity = activity,
+                        unavailableErrorMessage = context.getString(R.string.pro_store_unavailable_toast)
+                    )
+                }
+            },
+            onRestorePurchase = {
+                billingManager.restorePurchases(
+                    unavailableErrorMessage = context.getString(R.string.pro_store_unavailable_toast)
+                )
+            },
+            onDismiss = {
+                showMonetizationSheet = false
+                limitReachedTrigger = false
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                },
-                actions = {
-                    if (partnerBitmap != null) {
-                        FilledTonalButton(
-                            onClick = { drawingViewModel.openPartnerArt() },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.padding(end = 4.dp),
-                            shape = RoundedCornerShape(10.dp)
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val currentQuota = quota
+                    if (currentQuota != null) {
+                        val isPro = currentQuota.isPro
+                        val totalLeft = currentQuota.freeRemaining + currentQuota.adCredits
+                        val pillContainerColor = when {
+                            isPro -> MaterialTheme.colorScheme.primaryContainer
+                            totalLeft > 0 -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> MaterialTheme.colorScheme.errorContainer
+                        }
+                        val pillContentColor = when {
+                            isPro -> MaterialTheme.colorScheme.onPrimaryContainer
+                            totalLeft > 0 -> MaterialTheme.colorScheme.onSecondaryContainer
+                            else -> MaterialTheme.colorScheme.onErrorContainer
+                        }
+                        val pillText = when {
+                            isPro -> stringResource(R.string.pro_badge_short)
+                            totalLeft > 0 -> stringResource(R.string.quota_pill_remaining, totalLeft)
+                            else -> stringResource(R.string.quota_pill_empty)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = pillContainerColor,
+                            modifier = Modifier.clickable {
+                                limitReachedTrigger = false
+                                showMonetizationSheet = true
+                            }
                         ) {
-                            Text(stringResource(R.string.topbar_partners_art), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = pillText,
+                                color = pillContentColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
                         }
                     }
 
-                    if (partnerPhotoBitmap != null) {
-                        FilledTonalButton(
-                            onClick = { drawingViewModel.openPartnerPhoto() },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.padding(end = 4.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = if (isPartnerPhotoViewOnce) stringResource(R.string.topbar_partners_photo_view_once) else stringResource(R.string.topbar_partners_photo),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isPartnerPhotoViewOnce) MaterialTheme.colorScheme.primary else Color.Unspecified
-                            )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (partnerBitmap != null) {
+                            FilledTonalButton(
+                                onClick = { drawingViewModel.openPartnerArt() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.topbar_partners_art),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+
+                        if (partnerPhotoBitmap != null) {
+                            FilledTonalButton(
+                                onClick = { drawingViewModel.openPartnerPhoto() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    text = if (isPartnerPhotoViewOnce) stringResource(R.string.topbar_partners_photo_view_once) else stringResource(R.string.topbar_partners_photo),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = if (isPartnerPhotoViewOnce) MaterialTheme.colorScheme.primary else Color.Unspecified
+                                )
+                            }
                         }
                     }
 
                     if (isFetching) {
                         CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .padding(end = 8.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp
                         )
                     }
 
                     TextButton(
                         onClick = { showDisconnectDialog = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(32.dp),
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) {
-                        Text(stringResource(R.string.topbar_btn_disconnect))
+                        Text(
+                            text = stringResource(R.string.topbar_btn_disconnect),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
-            )
+            }
         },
         modifier = Modifier.fillMaxSize()
     ) { innerPadding ->
@@ -949,6 +1156,12 @@ fun DrawingMainScreen(
                 onClearCanvas = { drawingViewModel.onAction(DrawingAction.OnClearCanvasClick) },
                 onSendAction = {
                     if (isSending) return@CanvasControls
+                    val currentQuota = quota
+                    if (currentQuota != null && !currentQuota.canSend) {
+                        limitReachedTrigger = true
+                        showMonetizationSheet = true
+                        return@CanvasControls
+                    }
                     scope.launch {
                         val imageBitmap = graphicsLayer.toImageBitmap()
                         val pngByteArray = withContext(Dispatchers.Default) {
@@ -959,8 +1172,13 @@ fun DrawingMainScreen(
                             Toast.makeText(context, context.getString(R.string.toast_drawing_sent), Toast.LENGTH_SHORT).show()
                         }
                         result.onFailure { error ->
-                            val msg = error.toUserFriendlyMessage()
-                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            if (error is AppException.Api && error.errorCode == ApiErrorCode.QUOTA_EXCEEDED) {
+                                limitReachedTrigger = true
+                                showMonetizationSheet = true
+                            } else {
+                                val msg = error.toUserFriendlyMessage()
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 },
