@@ -36,7 +36,7 @@ android {
         applicationId = "com.bond.loveletter"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -45,16 +45,30 @@ android {
         manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
     }
 
+    // Upload key for Google Play. Values come from the git-ignored local.properties
+    val uploadStoreFile = localProperties.getProperty("UPLOAD_STORE_FILE")
+    signingConfigs {
+        if (uploadStoreFile != null) {
+            create("upload") {
+                storeFile = file(uploadStoreFile)
+                storePassword = localProperties.getProperty("UPLOAD_STORE_PASSWORD")
+                keyAlias = localProperties.getProperty("UPLOAD_KEY_ALIAS")
+                keyPassword = localProperties.getProperty("UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdDebug\"")
         }
         getByName("release") {
             buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdRelease\"")
+            // R8 is off: with it the release build crashed at launch (Room/WorkManager)
             optimization {
-                enable = true
+                enable = false
             }
-            isShrinkResources = true
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
         }
     }
     compileOptions {
