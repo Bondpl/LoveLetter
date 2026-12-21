@@ -122,6 +122,7 @@ class MonetizationRepository(
             )
             if (response.isSuccessful && response.body() != null) {
                 val body = response.body()!!
+                Log.d(TAG, "verifyPurchase ok: http=${response.code()}, isPro=${body.isPro}")
                 if (body.isPro) {
                     markProUnlocked()
                     refreshQuota()
@@ -129,10 +130,12 @@ class MonetizationRepository(
                 Result.success(body)
             } else {
                 val apiEx = response.toApiException()
+                Log.w(TAG, "verifyPurchase failed: http=${response.code()}, errorCode=${apiEx.errorCode}")
                 handleAuthErrors(apiEx)
                 Result.failure(apiEx)
             }
         } catch (e: Exception) {
+            Log.w(TAG, "verifyPurchase exception: ${e.javaClass.simpleName}: ${e.message}")
             Result.failure(e.toAppException())
         }
     }

@@ -16,11 +16,11 @@ val localProperties = Properties().apply {
 
 val serverUrl = localProperties.getProperty("MY_EU_SERVER_URL") ?: "https://api.your-domain.com"
 val admobAppId = localProperties.getProperty("ADMOB_APP_ID")
-    ?: "ca-app-pub-3209000676237141~6027945509"
+    ?: "ca-app-pub-3940256099942544~3347511713" // Google sample app ID, real one goes in local.properties
 val admobRewardedAdUnitIdDebug = localProperties.getProperty("ADMOB_REWARDED_AD_UNIT_ID_DEBUG")
     ?: "ca-app-pub-3940256099942544/5224354917"
 val admobRewardedAdUnitIdRelease = localProperties.getProperty("ADMOB_REWARDED_AD_UNIT_ID")
-    ?: "ca-app-pub-3209000676237141/7737060106"
+    ?: "ca-app-pub-3940256099942544/5224354917" // Google test unit, real one goes in local.properties
 val proProductId = localProperties.getProperty("GOOGLE_PLAY_PRO_PRODUCT_ID")
     ?: "loveletter_pro_lifetime"
 
@@ -36,7 +36,7 @@ android {
         applicationId = "com.bond.loveletter"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
+        versionCode = 4
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -64,11 +64,28 @@ android {
         }
         getByName("release") {
             buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdRelease\"")
-            // R8 is off: with it the release build crashed at launch (Room/WorkManager)
+            // R8 on; proguard-rules.pro keeps constructors of classes created by reflection
+            // (Room, WorkManager). Verify with the releaseTest variant after changing it.
             optimization {
-                enable = false
+                enable = true
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
             }
             signingConfigs.findByName("upload")?.let { signingConfig = it }
+        }
+        // Local-only variant to try R8 on an emulator/phone. Same package (Firebase needs it),
+        // signed with the debug key, never uploaded to Play.
+        create("releaseTest") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            optimization {
+                enable = true
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
+            }
         }
     }
     compileOptions {
