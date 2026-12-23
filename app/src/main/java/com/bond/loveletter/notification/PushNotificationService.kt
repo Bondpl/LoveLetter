@@ -197,6 +197,33 @@ class PushNotificationService : FirebaseMessagingService() {
                 }
             }
 
+            "PRO_REVOKED" -> {
+                val incomingPairId = remoteMessage.data["pairId"]
+                val currentPairId = sessionManager.getPairId()
+
+                val isMatching = if (!incomingPairId.isNullOrBlank() && !currentPairId.isNullOrBlank()) {
+                    incomingPairId == currentPairId
+                } else {
+                    sessionManager.isPaired()
+                }
+
+                if (isMatching && sessionManager.isPaired()) {
+                    // Same notification id as PRO_UNLOCKED: the revoke replaces it.
+                    sendNotification(
+                        title = getString(R.string.notif_pro_revoked_title),
+                        body = getString(R.string.notif_pro_revoked_body),
+                        data = remoteMessage.data,
+                        notificationId = NOTIFICATION_PRO_ID
+                    )
+                    // The server is the source of truth: refreshQuota() overwrites the local isPro.
+                    runBlocking(Dispatchers.IO) {
+                        NetworkModule.getMonetizationRepository(applicationContext).refreshQuota()
+                    }
+                } else {
+                    Log.w("FCM", "Zignorowano przestarzale PRO_REVOKED: $incomingPairId (aktywny: $currentPairId)")
+                }
+            }
+
             else -> {
                 if (!sessionManager.isPaired()) {
                     val title = getString(R.string.app_name)

@@ -96,6 +96,8 @@
     <string name="notif_partner_left_body">Your partner has left the pair</string>
     <string name="notif_pro_unlocked_title">LoveLetter PRO</string>
     <string name="notif_pro_unlocked_body">Your partner unlocked LoveLetter PRO for both of you!</string>
+    <string name="notif_pro_revoked_title">LoveLetter PRO</string>
+    <string name="notif_pro_revoked_body">LoveLetter PRO was removed because the purchase was refunded.</string>
     <string name="notif_new_update_title">New Update</string>
     <string name="notif_new_update_body">Your partner sent an update!</string>
     <string name="notif_fallback_update_body">You have a new update!</string>

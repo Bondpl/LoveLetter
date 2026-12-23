@@ -96,6 +96,8 @@
     <string name="notif_partner_left_body">Para została rozłączona</string>
     <string name="notif_pro_unlocked_title">LoveLetter PRO</string>
     <string name="notif_pro_unlocked_body">LoveLetter PRO jest odblokowane dla Waszej pary!</string>
+    <string name="notif_pro_revoked_title">LoveLetter PRO</string>
+    <string name="notif_pro_revoked_body">LoveLetter PRO zostało wyłączone, ponieważ zakup został zwrócony.</string>
     <string name="notif_new_update_title">Nowa wiadomość</string>
     <string name="notif_new_update_body">Masz nową wiadomość!</string>
     <string name="notif_fallback_update_body">Masz nową wiadomość w LoveLetter!</string>
