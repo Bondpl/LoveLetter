@@ -53,7 +53,15 @@ class SessionManager private constructor(context: Context) {
 
     fun getPairCode(): String? = prefs.getString(KEY_PAIR_CODE, null)
 
+    fun getUserId(): String? = prefs.getString(KEY_USER_ID, null)
+
     fun getPairId(): String? = prefs.getString(KEY_PAIR_ID, null)
+
+    fun isPro(): Boolean = prefs.getBoolean(KEY_IS_PRO, false)
+
+    fun setProStatus(isPro: Boolean) {
+        prefs.edit().putBoolean(KEY_IS_PRO, isPro).apply()
+    }
 
     fun savePairId(pairId: String) {
         prefs.edit().putString(KEY_PAIR_ID, pairId).apply()
@@ -146,6 +154,7 @@ class SessionManager private constructor(context: Context) {
             .remove(KEY_MY_PUBLIC_KEY)
             .remove(KEY_MY_PRIVATE_KEY)
             .remove(KEY_PAIR_ID)
+            .remove(KEY_IS_PRO)
             .remove(KEY_CONSUMED_VIEW_ONCE)
             .apply()
         _lastDisconnectReason.value = reason
@@ -187,6 +196,7 @@ class SessionManager private constructor(context: Context) {
         private const val KEY_MY_PRIVATE_KEY = "my_private_key"
         private const val KEY_PARTNER_PUBLIC_KEY = "partner_public_key"
         private const val KEY_FCM_TOKEN = "fcm_token"
+        private const val KEY_IS_PRO = "is_pro"
         private const val KEY_CONSUMED_VIEW_ONCE = "consumed_view_once_ids"
 
         @Volatile
