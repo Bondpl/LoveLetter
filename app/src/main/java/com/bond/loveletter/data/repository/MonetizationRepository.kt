@@ -12,7 +12,9 @@ import com.bond.loveletter.data.storage.SessionManager
 import com.bond.loveletter.util.AppException
 import com.bond.loveletter.util.toApiException
 import com.bond.loveletter.util.toAppException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +49,11 @@ class MonetizationRepository(
         sessionManager.setProStatus(false)
     }
 
-    suspend fun refreshQuota(): Result<QuotaStatusResponse> {
+    // getToken() reads the Keystore, so this must stay off the main thread
+    suspend fun refreshQuota(): Result<QuotaStatusResponse> =
+        withContext(Dispatchers.IO) { fetchQuota() }
+
+    private suspend fun fetchQuota(): Result<QuotaStatusResponse> {
         if (sessionManager.getToken().isNullOrBlank() || !sessionManager.isPaired()) {
             Log.w(TAG, "refreshQuota skipped: tokenBlank=${sessionManager.getToken().isNullOrBlank()}, isPaired=${sessionManager.isPaired()}")
             return Result.failure(AppException.General(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected.")))

@@ -1,5 +1,6 @@
 package com.bond.loveletter.ui.drawing
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -330,7 +331,10 @@ fun ColumnScope.CanvasControls(
                     onClick = onClearCanvas,
                     modifier = Modifier.height(38.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    // The default outline is grey and makes the button look disabled
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                 ) {
                     Text(stringResource(R.string.canvas_clear), fontSize = 12.sp)
                 }

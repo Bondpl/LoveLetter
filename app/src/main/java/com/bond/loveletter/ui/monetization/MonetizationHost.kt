@@ -107,6 +107,7 @@ fun MonetizationHost(
         isWatchingOrClaimingAd = isWatchingOrClaimingAd,
         isAdLoading = isAdLoading,
         isPurchasing = isPurchasing,
+        userId = drawingViewModel.getUserId(),
         onWatchAd = {
             if (quota == null || quota.canSend) {
                 return@MonetizationBottomSheet

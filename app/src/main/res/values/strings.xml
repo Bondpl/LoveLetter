@@ -45,9 +45,9 @@
     <string name="color_picker_rgb_format">RGB(%1$d, %2$d, %3$d)</string>
 
     <!-- Main Screen & Dialogs -->
-    <string name="topbar_partners_art">Partner\'s Drawing</string>
-    <string name="topbar_partners_photo">Partner\'s Photo</string>
-    <string name="topbar_partners_photo_view_once">Partner\'s Photo \u2460</string>
+    <string name="topbar_partners_art">Drawing</string>
+    <string name="topbar_partners_photo">Photo</string>
+    <string name="topbar_partners_photo_view_once">Photo \u2460</string>
     <string name="topbar_btn_disconnect">Disconnect</string>
     <string name="dialog_disconnect_title">Disconnect Pair</string>
     <string name="dialog_disconnect_message">Are you sure you want to disconnect from your partner? You will need a new pair code to connect again.</string>
@@ -142,8 +142,8 @@
     <string name="quota_sheet_limit_subtitle">You\'ve used today\'s free sends. Watch a rewarded ad for +1 send or unlock LoveLetter PRO for unlimited sends.</string>
     <string name="quota_free_today_label">Free sends today</string>
     <string name="reward_ad_card_title">Watch a Short Ad</string>
-    <string name="reward_ad_card_desc">Earn +1 extra drawing or photo send immediately after watching.</string>
-    <string name="reward_ad_btn">Watch Ad (+1 Send)</string>
+    <string name="reward_ad_card_desc">Earn an extra drawing or photo send immediately after watching.</string>
+    <string name="reward_ad_btn">Watch Ad</string>
     <string name="reward_ad_btn_unavailable">Use remaining sends first</string>
     <string name="reward_ad_unavailable_hint">You already have sends available. You can watch another ad once you reach 0.</string>
     <string name="reward_ad_loading">Loading ad&#8230;</string>

@@ -3,6 +3,7 @@ package com.bond.loveletter
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -32,7 +33,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val PAIR_STATUS_POLL_MS = 4000L
+// Fallback for a lost PAIR_CONNECTED push: poll quickly while the partner is most likely
+// typing the code, then back off because the push normally arrives first.
+private const val PAIR_STATUS_POLL_MS = 5000L
+private const val PAIR_STATUS_SLOW_POLL_MS = 15000L
+private const val PAIR_STATUS_FAST_POLL_WINDOW_MS = 30000L
 
 class MainActivity : ComponentActivity() {
 
@@ -111,9 +116,12 @@ class MainActivity : ComponentActivity() {
                             // Polls only while the screen is visible
                             LaunchedEffect(state.pairCode) {
                                 repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                    // Each time the screen becomes visible again the fast phase restarts
+                                    val startedAt = SystemClock.elapsedRealtime()
                                     while (true) {
                                         authViewModel.refreshPairStatus()
-                                        delay(PAIR_STATUS_POLL_MS)
+                                        val fast = SystemClock.elapsedRealtime() - startedAt < PAIR_STATUS_FAST_POLL_WINDOW_MS
+                                        delay(if (fast) PAIR_STATUS_POLL_MS else PAIR_STATUS_SLOW_POLL_MS)
                                     }
                                 }
                             }

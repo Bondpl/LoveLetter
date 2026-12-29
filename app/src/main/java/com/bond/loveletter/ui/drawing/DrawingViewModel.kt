@@ -13,6 +13,7 @@ import com.bond.loveletter.data.storage.CanvasStorage
 import com.bond.loveletter.data.storage.SessionManager
 import com.bond.loveletter.di.NetworkModule
 import com.bond.loveletter.notification.DrawingUpdateBus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -397,8 +398,13 @@ class DrawingViewModel(
         }
     }
 
+    private var quotaJob: Job? = null
+
+    // Cold start asks for the quota from two places at nearly the same moment: a request
+    // that is still running already returns the fresh value, so a second one is skipped.
     fun refreshQuota() {
-        viewModelScope.launch {
+        if (quotaJob?.isActive == true) return
+        quotaJob = viewModelScope.launch {
             monetizationRepository.refreshQuota()
         }
     }
@@ -437,8 +443,13 @@ class DrawingViewModel(
         }
     }
 
+    private var fetchJob: Job? = null
+
+    // Same as refreshQuota: a fetch that is already running covers the repeated call
+    // (screen start, onResume and the notification intent can all ask at once).
     fun fetchLatestDrawing() {
-        viewModelScope.launch {
+        if (fetchJob?.isActive == true) return
+        fetchJob = viewModelScope.launch {
             _isFetching.value = true
             try {
                 val result = repository.getLatestDrawing()
@@ -511,6 +522,6 @@ class DrawingViewModel(
     }
 
     companion object {
-        private const val MAX_HISTORY = 50
+        private const val MAX_HISTORY = 20
     }
 }
