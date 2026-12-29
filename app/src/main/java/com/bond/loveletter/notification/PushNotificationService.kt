@@ -24,8 +24,6 @@ class PushNotificationService : FirebaseMessagingService() {
         super.onMessageReceived(remoteMessage)
 
         val type = remoteMessage.data["type"]
-        val dataTitle = remoteMessage.data["title"] ?: remoteMessage.notification?.title
-        val dataBody = remoteMessage.data["body"] ?: remoteMessage.notification?.body
         val sessionManager = NetworkModule.getSessionManager(applicationContext)
 
         when (type) {
@@ -79,8 +77,8 @@ class PushNotificationService : FirebaseMessagingService() {
                                     DrawingUpdateBus.notifyNewPhoto(photoBytes, isViewOnce, iv)
 
                                     // 3. Send photo notification
-                                    val title = if (isViewOnce) getString(R.string.notif_view_once_photo_title) else (dataTitle ?: getString(R.string.notif_new_photo_title))
-                                    val body = if (isViewOnce) getString(R.string.notif_view_once_photo_body) else (dataBody ?: getString(R.string.notif_new_photo_body))
+                                    val title = getString(if (isViewOnce) R.string.notif_view_once_photo_title else R.string.notif_new_photo_title)
+                                    val body = getString(if (isViewOnce) R.string.notif_view_once_photo_body else R.string.notif_new_photo_body)
                                     val photoData = remoteMessage.data.toMutableMap().apply {
                                         put("EXTRA_OPEN_PARTNER_PHOTO", "true")
                                     }
@@ -95,8 +93,8 @@ class PushNotificationService : FirebaseMessagingService() {
                                     LoveLetterWidget.updateWidgetImageSuspend(applicationContext, rawBytes)
                                     DrawingUpdateBus.notifyNewDrawing(rawBytes)
 
-                                    val title = dataTitle ?: getString(R.string.notif_new_drawing_title)
-                                    val body = dataBody ?: getString(R.string.notif_new_drawing_body)
+                                    val title = getString(R.string.notif_new_drawing_title)
+                                    val body = getString(R.string.notif_new_drawing_body)
                                     val drawingData = remoteMessage.data.toMutableMap().apply {
                                         put("EXTRA_OPEN_PARTNER_DRAWING", "true")
                                     }
@@ -112,14 +110,14 @@ class PushNotificationService : FirebaseMessagingService() {
                             }
                         }.onFailure { error ->
                             Log.e("PushService", "Error downloading/decrypting drawing or photo", error)
-                            val title = dataTitle ?: getString(R.string.notif_new_update_title)
-                            val body = dataBody ?: getString(R.string.notif_new_update_body)
+                            val title = getString(R.string.notif_new_update_title)
+                            val body = getString(R.string.notif_new_update_body)
                             sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DRAWING_ID)
                         }
                     } catch (e: Exception) {
                         Log.e("PushService", "Failed to fetch/update image", e)
-                        val title = dataTitle ?: getString(R.string.notif_new_update_title)
-                        val body = dataBody ?: getString(R.string.notif_new_update_body)
+                        val title = getString(R.string.notif_new_update_title)
+                        val body = getString(R.string.notif_new_update_body)
                         sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DRAWING_ID)
                     }
                 }
@@ -135,15 +133,6 @@ class PushNotificationService : FirebaseMessagingService() {
                         partnerPublicKey = partnerPublicKey,
                         pairId = incomingPairId
                     )
-
-                    val title = dataTitle ?: getString(R.string.notif_partner_joined_title)
-                    val body = dataBody ?: getString(R.string.notif_partner_joined_body)
-                    sendNotification(
-                        title = title,
-                        body = body,
-                        data = remoteMessage.data,
-                        notificationId = NOTIFICATION_CONNECT_ID
-                    )
                 }
             }
 
@@ -158,13 +147,14 @@ class PushNotificationService : FirebaseMessagingService() {
                 }
 
                 if (isMatching && sessionManager.isPaired()) {
-                    val title = dataTitle ?: getString(R.string.notif_partner_left_title)
-                    val body = dataBody ?: getString(R.string.notif_partner_left_body)
+                    val title = getString(R.string.notif_partner_left_title)
+                    val body = getString(R.string.notif_partner_left_body)
                     sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DISCONNECT_ID)
 
                     // Reset local state, session and widget synchronously while service is active
                     runBlocking(Dispatchers.IO) {
                         sessionManager.clearSession(getString(R.string.toast_partner_disconnected))
+                        NetworkModule.getMonetizationRepository(applicationContext).clearQuota()
                         LoveLetterWidget.clearWidgetSuspend(applicationContext)
                         DrawingUpdateBus.clear()
                         try {
@@ -178,10 +168,66 @@ class PushNotificationService : FirebaseMessagingService() {
                 }
             }
 
+            "PRO_UNLOCKED" -> {
+                val incomingPairId = remoteMessage.data["pairId"]
+                val currentPairId = sessionManager.getPairId()
+
+                val isMatching = if (!incomingPairId.isNullOrBlank() && !currentPairId.isNullOrBlank()) {
+                    incomingPairId == currentPairId
+                } else {
+                    sessionManager.isPaired()
+                }
+
+                if (isMatching && sessionManager.isPaired()) {
+                    val title = getString(R.string.notif_pro_unlocked_title)
+                    val body = getString(R.string.notif_pro_unlocked_body)
+                    sendNotification(
+                        title = title,
+                        body = body,
+                        data = remoteMessage.data,
+                        notificationId = NOTIFICATION_PRO_ID
+                    )
+                    runBlocking(Dispatchers.IO) {
+                        val monetizationRepo = NetworkModule.getMonetizationRepository(applicationContext)
+                        monetizationRepo.markProUnlocked()
+                        monetizationRepo.refreshQuota()
+                    }
+                } else {
+                    Log.w("FCM", "Zignorowano przestarzale PRO_UNLOCKED: $incomingPairId (aktywny: $currentPairId)")
+                }
+            }
+
+            "PRO_REVOKED" -> {
+                val incomingPairId = remoteMessage.data["pairId"]
+                val currentPairId = sessionManager.getPairId()
+
+                val isMatching = if (!incomingPairId.isNullOrBlank() && !currentPairId.isNullOrBlank()) {
+                    incomingPairId == currentPairId
+                } else {
+                    sessionManager.isPaired()
+                }
+
+                if (isMatching && sessionManager.isPaired()) {
+                    // Same notification id as PRO_UNLOCKED: the revoke replaces it.
+                    sendNotification(
+                        title = getString(R.string.notif_pro_revoked_title),
+                        body = getString(R.string.notif_pro_revoked_body),
+                        data = remoteMessage.data,
+                        notificationId = NOTIFICATION_PRO_ID
+                    )
+                    // The server is the source of truth: refreshQuota() overwrites the local isPro.
+                    runBlocking(Dispatchers.IO) {
+                        NetworkModule.getMonetizationRepository(applicationContext).refreshQuota()
+                    }
+                } else {
+                    Log.w("FCM", "Zignorowano przestarzale PRO_REVOKED: $incomingPairId (aktywny: $currentPairId)")
+                }
+            }
+
             else -> {
                 if (!sessionManager.isPaired()) {
-                    val title = dataTitle ?: "LoveLetter"
-                    val body = dataBody ?: "You have a new update!"
+                    val title = getString(R.string.app_name)
+                    val body = getString(R.string.notif_fallback_update_body)
                     sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DRAWING_ID)
                     return
                 }
@@ -211,8 +257,8 @@ class PushNotificationService : FirebaseMessagingService() {
 
                                     DrawingUpdateBus.notifyNewPhoto(photoBytes, isViewOnce, iv)
 
-                                    val title = if (isViewOnce) "View-Once Photo" else (dataTitle ?: "New Photo")
-                                    val body = if (isViewOnce) "Your partner sent you a view-once photo!" else (dataBody ?: "Your partner sent you a photo!")
+                                    val title = getString(if (isViewOnce) R.string.notif_view_once_photo_title else R.string.notif_new_photo_title)
+                                    val body = getString(if (isViewOnce) R.string.notif_view_once_photo_body else R.string.notif_new_photo_body)
                                     val photoData = remoteMessage.data.toMutableMap().apply {
                                         put("EXTRA_OPEN_PARTNER_PHOTO", "true")
                                     }
@@ -226,8 +272,8 @@ class PushNotificationService : FirebaseMessagingService() {
                                     LoveLetterWidget.updateWidgetImageSuspend(applicationContext, rawBytes)
                                     DrawingUpdateBus.notifyNewDrawing(rawBytes)
 
-                                    val title = dataTitle ?: getString(R.string.notif_new_drawing_title)
-                                    val body = dataBody ?: getString(R.string.notif_new_drawing_body)
+                                    val title = getString(R.string.notif_new_drawing_title)
+                                    val body = getString(R.string.notif_new_drawing_body)
                                     val drawingData = remoteMessage.data.toMutableMap().apply {
                                         put("EXTRA_OPEN_PARTNER_DRAWING", "true")
                                     }
@@ -239,19 +285,19 @@ class PushNotificationService : FirebaseMessagingService() {
                                     )
                                 }
                             } else {
-                                val title = dataTitle ?: getString(R.string.notif_partner_left_title)
-                                val body = dataBody ?: getString(R.string.notif_fallback_update_body)
+                                val title = getString(R.string.notif_partner_left_title)
+                                val body = getString(R.string.notif_fallback_update_body)
                                 sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DRAWING_ID)
                             }
                         }.onFailure {
-                            val title = dataTitle ?: getString(R.string.notif_partner_left_title)
-                            val body = dataBody ?: getString(R.string.notif_fallback_update_body)
+                            val title = getString(R.string.notif_partner_left_title)
+                            val body = getString(R.string.notif_fallback_update_body)
                             sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DRAWING_ID)
                         }
                     } catch (e: Exception) {
                         Log.e("PushService", "Failed in fallback handler", e)
-                        val title = dataTitle ?: getString(R.string.notif_partner_left_title)
-                        val body = dataBody ?: getString(R.string.notif_fallback_update_body)
+                        val title = getString(R.string.notif_partner_left_title)
+                        val body = getString(R.string.notif_fallback_update_body)
                         sendNotification(title = title, body = body, data = remoteMessage.data, notificationId = NOTIFICATION_DRAWING_ID)
                     }
                 }
@@ -328,6 +374,6 @@ class PushNotificationService : FirebaseMessagingService() {
         const val NOTIFICATION_DRAWING_ID = 1
         const val NOTIFICATION_DISCONNECT_ID = 2
         const val NOTIFICATION_PHOTO_ID = 3
-        const val NOTIFICATION_CONNECT_ID = 4
+        const val NOTIFICATION_PRO_ID = 5
     }
 }

@@ -19,6 +19,13 @@ enum class ApiErrorCode {
     INVALID_FILE_KEY,
     FILE_NOT_FOUND,
     FILE_TOO_LARGE,
+    QUOTA_EXCEEDED,
+    AD_REWARD_COOLDOWN,
+    AD_REWARD_LIMIT_REACHED,
+    SSV_REQUIRED,
+    INVALID_PURCHASE,
+    PURCHASE_VERIFICATION_FAILED,
+    BILLING_NOT_CONFIGURED,
     FCM_TOKEN_REQUIRED,
     RATE_LIMIT_EXCEEDED,
     INTERNAL_ERROR,
@@ -31,10 +38,16 @@ data class MessageResponse(
 )
 
 @Serializable
+data class ApiErrorDetails(
+    @SerialName("quota") val quota: QuotaStatusResponse? = null
+)
+
+@Serializable
 data class ApiErrorResponse(
     @SerialName("code") val code: String? = null,
     @SerialName("error") val error: String? = null,
-    @SerialName("status") val status: Int? = null
+    @SerialName("status") val status: Int? = null,
+    @SerialName("details") val details: ApiErrorDetails? = null
 ) {
     val apiErrorCode: ApiErrorCode
         get() = code?.let {
@@ -76,7 +89,38 @@ data class JoinPairResponse(
 data class PairStatusResponse(
     @SerialName("isPaired") val isPaired: Boolean,
     @SerialName("partnerPublicKey") val partnerPublicKey: String? = null,
-    @SerialName("pairId") val pairId: String? = null
+    @SerialName("pairId") val pairId: String? = null,
+    @SerialName("isPro") val isPro: Boolean = false
+)
+
+@Serializable
+data class QuotaStatusResponse(
+    @SerialName("isPro") val isPro: Boolean,
+    @SerialName("dailyFreeLimit") val dailyFreeLimit: Int,
+    @SerialName("dailyFreeUsed") val dailyFreeUsed: Int,
+    @SerialName("freeRemaining") val freeRemaining: Int,
+    @SerialName("adCredits") val adCredits: Int,
+    @SerialName("canSend") val canSend: Boolean,
+    @SerialName("nextFreeResetAt") val nextFreeResetAt: String
+)
+
+@Serializable
+data class AdRewardResponse(
+    @SerialName("message") val message: String,
+    @SerialName("quota") val quota: QuotaStatusResponse
+)
+
+@Serializable
+data class VerifyPurchaseRequest(
+    @SerialName("purchaseToken") val purchaseToken: String,
+    @SerialName("productId") val productId: String
+)
+
+@Serializable
+data class VerifyPurchaseResponse(
+    @SerialName("isPro") val isPro: Boolean,
+    @SerialName("productId") val productId: String,
+    @SerialName("pairId") val pairId: String
 )
 
 @Serializable
@@ -94,6 +138,12 @@ data class PresignedUrlResponse(
 data class ConfirmDrawingRequest(
     @SerialName("filekey") val fileKey: String,
     @SerialName("iv") val iv: String
+)
+
+@Serializable
+data class ConfirmDrawingResponse(
+    @SerialName("message") val message: String,
+    @SerialName("quota") val quota: QuotaStatusResponse? = null
 )
 
 @Serializable

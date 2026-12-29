@@ -15,6 +15,14 @@ val localProperties = Properties().apply {
 }
 
 val serverUrl = localProperties.getProperty("MY_EU_SERVER_URL") ?: "https://api.your-domain.com"
+val admobAppId = localProperties.getProperty("ADMOB_APP_ID")
+    ?: "ca-app-pub-3940256099942544~3347511713" // Google sample app ID, real one goes in local.properties
+val admobRewardedAdUnitIdDebug = localProperties.getProperty("ADMOB_REWARDED_AD_UNIT_ID_DEBUG")
+    ?: "ca-app-pub-3940256099942544/5224354917"
+val admobRewardedAdUnitIdRelease = localProperties.getProperty("ADMOB_REWARDED_AD_UNIT_ID")
+    ?: "ca-app-pub-3940256099942544/5224354917" // Google test unit, real one goes in local.properties
+val proProductId = localProperties.getProperty("GOOGLE_PLAY_PRO_PRODUCT_ID")
+    ?: "loveletter_pro_lifetime"
 
 android {
     namespace = "com.bond.loveletter"
@@ -28,17 +36,55 @@ android {
         applicationId = "com.bond.loveletter"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
+        versionCode = 4
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        buildConfigField("String", "PRO_PRODUCT_ID", "\"$proProductId\"")
+        manifestPlaceholders["ADMOB_APP_ID"] = admobAppId
+    }
+
+    // Upload key for Google Play. Values come from the git-ignored local.properties
+    val uploadStoreFile = localProperties.getProperty("UPLOAD_STORE_FILE")
+    signingConfigs {
+        if (uploadStoreFile != null) {
+            create("upload") {
+                storeFile = file(uploadStoreFile)
+                storePassword = localProperties.getProperty("UPLOAD_STORE_PASSWORD")
+                keyAlias = localProperties.getProperty("UPLOAD_KEY_ALIAS")
+                keyPassword = localProperties.getProperty("UPLOAD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdDebug\"")
+        }
         getByName("release") {
+            buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdRelease\"")
+            // R8 on; proguard-rules.pro keeps constructors of classes created by reflection
+            // (Room, WorkManager). Verify with the releaseTest variant after changing it.
             optimization {
-                enable = false
+                enable = true
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
+            }
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
+        }
+        // Local-only variant to try R8 on an emulator/phone. Same package (Firebase needs it),
+        // signed with the debug key, never uploaded to Play.
+        create("releaseTest") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            optimization {
+                enable = true
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
             }
         }
     }
@@ -79,4 +125,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
+    implementation(libs.play.services.ads)
+    implementation(libs.billing.ktx)
+    implementation(libs.user.messaging.platform)
 }

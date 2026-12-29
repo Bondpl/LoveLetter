@@ -41,10 +41,23 @@ interface LoveLetterApiService {
     @POST("api/drawings/confirm")
     suspend fun confirmDrawingUpload(
         @Body request: ConfirmDrawingRequest
-    ): Response<MessageResponse>
+    ): Response<ConfirmDrawingResponse>
 
     @GET("api/drawings")
     suspend fun getLatestDrawing(): Response<GetDrawingResponse>
+
+    // --- Quota, Ads & PRO Purchases ---
+
+    @GET("api/quota")
+    suspend fun getQuota(): Response<QuotaStatusResponse>
+
+    @POST("api/ads/reward")
+    suspend fun claimAdReward(): Response<AdRewardResponse>
+
+    @POST("api/purchases/verify")
+    suspend fun verifyPurchase(
+        @Body request: VerifyPurchaseRequest
+    ): Response<VerifyPurchaseResponse>
 
     // --- Direct S3 Upload ---
 

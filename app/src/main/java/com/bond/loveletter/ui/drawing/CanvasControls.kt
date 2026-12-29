@@ -282,7 +282,7 @@ fun ColumnScope.CanvasControls(
                     shape = CircleShape
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.outline_format_paint_24),
+                        painter = painterResource(id = R.drawable.ic_format_color_fill),
                         contentDescription = stringResource(R.string.canvas_fill_canvas),
                         modifier = Modifier.size(20.dp)
                     )
