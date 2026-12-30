@@ -24,7 +24,9 @@ class AuthRepository(
     suspend fun createPair(): Result<AnonymousAuthResponse> {
         return try {
             val (publicKey, _) = sessionManager.getOrCreateKeyPair()
-            val response = apiService.registerAnonymous(AnonymousRegisterRequest(publicKey = publicKey))
+            val response = apiService.registerAnonymous(
+                AnonymousRegisterRequest(publicKey = publicKey, deviceId = sessionManager.getDeviceId())
+            )
             if (response.isSuccessful && response.body() != null) {
                 val authData = response.body()!!
                 sessionManager.savePairCreated(
@@ -54,7 +56,9 @@ class AuthRepository(
 
         return try {
             val (publicKey, _) = sessionManager.getOrCreateKeyPair()
-            val response = apiService.joinPair(JoinPairRequest(pairCode = cleanCode, publicKey = publicKey))
+            val response = apiService.joinPair(
+                JoinPairRequest(pairCode = cleanCode, publicKey = publicKey, deviceId = sessionManager.getDeviceId())
+            )
             if (response.isSuccessful && response.body() != null) {
                 val joinData = response.body()!!
                 sessionManager.savePairJoined(

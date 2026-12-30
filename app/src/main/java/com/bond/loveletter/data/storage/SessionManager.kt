@@ -1,7 +1,9 @@
 package com.bond.loveletter.data.storage
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
 import com.bond.loveletter.widget.LoveLetterWidget
 import com.bond.loveletter.data.crypto.CryptoManager
 import com.bond.loveletter.data.crypto.SecureKeyStorage
@@ -45,6 +47,13 @@ class SessionManager private constructor(context: Context) {
     private fun refreshAuthState() {
         _authState.value = computeCurrentAuthState()
     }
+
+    // The server counts the daily limits per phone. ANDROID_ID survives clearing
+    // the app data and reinstalling, so neither of them resets the limits.
+    @SuppressLint("HardwareIds")
+    fun getDeviceId(): String =
+        Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+            .orEmpty()
 
     fun getToken(): String? {
         val raw = prefs.getString(KEY_TOKEN, null) ?: return null
