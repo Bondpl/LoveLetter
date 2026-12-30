@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     try {
                         NetworkModule.getAuthRepository(this@MainActivity).updateFcmToken(token)
-                        Log.d("FCM", "FCM token saved & sent to server: $token")
+                        Log.d("FCM", "FCM token saved & sent to server")
                     } catch (e: Exception) {
                         Log.e("FCM", "Failed to register FCM token", e)
                     }
