@@ -148,6 +148,7 @@
     <string name="reward_ad_unavailable_hint">Masz jeszcze dostępne wysyłki. Kolejną reklamę obejrzysz, gdy licznik spadnie do 0.</string>
     <string name="reward_ad_loading">Ładowanie reklamy&#8230;</string>
     <string name="reward_ad_earned_toast">Dodano +1 wysyłkę!</string>
+    <string name="error_reward_pending">Nagroda jeszcze nie dotarła. Sprawdź ponownie za chwilę.</string>
     <string name="reward_ad_failed_toast">Reklama nie jest teraz dostępna. Spróbuj ponownie za chwilę.</string>
     <string name="pro_card_title">LoveLetter PRO</string>
     <string name="pro_lifetime_tag">Na zawsze dla pary</string>

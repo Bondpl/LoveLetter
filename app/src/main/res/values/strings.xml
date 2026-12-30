@@ -148,6 +148,7 @@
     <string name="reward_ad_unavailable_hint">You already have sends available. You can watch another ad once you reach 0.</string>
     <string name="reward_ad_loading">Loading ad&#8230;</string>
     <string name="reward_ad_earned_toast">+1 send credit added!</string>
+    <string name="error_reward_pending">Your reward has not arrived yet. Check again in a moment.</string>
     <string name="reward_ad_failed_toast">Ad is not available right now. Please try again in a moment.</string>
     <string name="pro_card_title">LoveLetter PRO</string>
     <string name="pro_lifetime_tag">Lifetime Pair</string>

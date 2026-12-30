@@ -91,21 +91,23 @@ class MonetizationRepository(
             } else {
                 val apiEx = response.toApiException()
                 if (apiEx.errorCode == ApiErrorCode.SSV_REQUIRED) {
-                    // Server uses AdMob Server-Side Verification; poll quota briefly for SSV credit
-                    repeat(3) {
-                        delay(1000L)
+                    // The credit is granted by Google's callback to the server, which can take a while
+                    for (waitMs in SSV_POLL_DELAYS_MS) {
+                        delay(waitMs)
                         val refreshed = refreshQuota()
                         val latest = refreshed.getOrNull()
                         if (latest != null && (latest.adCredits > previousCredits || latest.canSend)) {
                             return Result.success(latest)
                         }
                     }
-                    val finalQuota = _quota.value
-                    return if (finalQuota != null) {
-                        Result.success(finalQuota)
-                    } else {
-                        Result.failure(apiEx)
-                    }
+                    return Result.failure(
+                        AppException.General(
+                            getStringSafe(
+                                R.string.error_reward_pending,
+                                "Your reward has not arrived yet. Check again in a moment."
+                            )
+                        )
+                    )
                 }
                 handleAuthErrors(apiEx)
                 Result.failure(apiEx)
@@ -148,6 +150,7 @@ class MonetizationRepository(
 
     private companion object {
         const val TAG = "QuotaRefresh"
+        val SSV_POLL_DELAYS_MS = longArrayOf(1000L, 2000L, 2000L, 3000L, 4000L)
     }
 
     private fun handleAuthErrors(apiEx: AppException.Api) {
