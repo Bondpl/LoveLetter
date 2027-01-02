@@ -36,7 +36,7 @@ android {
         applicationId = "com.bond.loveletter"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
+        versionCode = 10
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -61,6 +61,14 @@ android {
     buildTypes {
         getByName("debug") {
             buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdDebug\"")
+            // R8 on in debug too, so the emulator runs the same minified code as release and
+            // R8-only bugs (like the missing Retrofit converter) show up locally.
+            optimization {
+                enable = true
+                keepRules {
+                    files.add(file("proguard-rules.pro"))
+                }
+            }
         }
         getByName("release") {
             buildConfigField("String", "ADMOB_REWARDED_AD_UNIT_ID", "\"$admobRewardedAdUnitIdRelease\"")
@@ -92,6 +100,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    testOptions {
+        // android.util.Log and similar calls return defaults in JVM tests instead of throwing
+        unitTests.isReturnDefaultValues = true
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -111,6 +123,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.ui)
     testImplementation(libs.junit)
+    testImplementation(libs.mockk)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -129,3 +142,44 @@ dependencies {
     implementation(libs.billing.ktx)
     implementation(libs.user.messaging.platform)
 }
+
+// R8 can drop or rename model classes that code never reads (Retrofit then fails at runtime with
+// "Unable to create converter for class java.lang.Object"). This checks the R8 mapping of the
+// releaseTest build: every top-level class in data/model must survive under its original name.
+abstract class VerifyR8ModelsTask : DefaultTask() {
+    @get:InputFile
+    abstract val mappingFile: RegularFileProperty
+
+    @get:InputDirectory
+    abstract val modelsDir: DirectoryProperty
+
+    @TaskAction
+    fun verify() {
+        val mapping = mappingFile.get().asFile.readText()
+        val modelPackage = "com.bond.loveletter.data.model"
+        val declaration = Regex("""^(?:data |enum |sealed )?(?:class|object|interface)\s+(\w+)""")
+
+        val broken = modelsDir.get().asFile.walkTopDown()
+            .filter { it.extension == "kt" }
+            .flatMap { file -> file.readLines().mapNotNull { declaration.find(it)?.groupValues?.get(1) } }
+            .filter { name -> !mapping.contains("$modelPackage.$name -> $modelPackage.$name:") }
+            .toList()
+
+        if (broken.isNotEmpty()) {
+            throw GradleException(
+                "R8 removed or renamed model classes: ${broken.joinToString()}. " +
+                    "Check the keep rule for com.bond.loveletter.data.model in proguard-rules.pro."
+            )
+        }
+    }
+}
+
+tasks.register<VerifyR8ModelsTask>("verifyR8Models") {
+    group = "verification"
+    description = "Builds releaseTest with R8 and checks that no API model class was removed or renamed"
+    dependsOn("minifyReleaseTestWithR8")
+    mappingFile.set(layout.buildDirectory.file("outputs/mapping/releaseTest/mapping.txt"))
+    modelsDir.set(layout.projectDirectory.dir("src/main/java/com/bond/loveletter/data/model"))
+}
+
+tasks.matching { it.name == "check" }.configureEach { dependsOn("verifyR8Models") }

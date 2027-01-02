@@ -1,5 +1,6 @@
 package com.bond.loveletter.data.repository
 
+import android.util.Log
 import com.bond.loveletter.util.getStringSafe
 import com.bond.loveletter.R
 import com.bond.loveletter.data.crypto.CryptoManager
@@ -12,8 +13,12 @@ import com.bond.loveletter.util.DrawingPayloadUtils
 import com.bond.loveletter.util.ImageCompressor
 import com.bond.loveletter.util.toApiException
 import com.bond.loveletter.util.toAppException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
+
+private const val TAG = "DrawingRepo"
 
 data class DrawingPayloadResult(
     val bytes: ByteArray,
@@ -53,7 +58,11 @@ class DrawingRepository(
         return sendEncryptedPayload(payload)
     }
 
-    private suspend fun sendEncryptedPayload(plainBytes: ByteArray): Result<Unit> {
+    // Keystore reads and encryption are too slow for the main thread, which draws the canvas
+    private suspend fun sendEncryptedPayload(plainBytes: ByteArray): Result<Unit> =
+        withContext(Dispatchers.Default) { encryptAndUpload(plainBytes) }
+
+    private suspend fun encryptAndUpload(plainBytes: ByteArray): Result<Unit> {
         return try {
             val partnerPublicKey = sessionManager.getPartnerPublicKey()
             if (partnerPublicKey.isNullOrBlank()) {
@@ -76,6 +85,7 @@ class DrawingRepository(
             val presignedResponse = apiService.getPresignedUploadUrl()
             if (!presignedResponse.isSuccessful || presignedResponse.body() == null) {
                 val apiEx = presignedResponse.toApiException()
+                Log.w(TAG, "send: upload URL failed http=${presignedResponse.code()}, errorCode=${apiEx.errorCode}")
                 if (apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR) {
                     sessionManager.clearSession(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected."))
                     monetizationRepository?.clearQuota()
@@ -96,6 +106,7 @@ class DrawingRepository(
                 drawingBytes = requestBody
             )
             if (!s3Response.isSuccessful) {
+                Log.w(TAG, "send: S3 upload failed http=${s3Response.code()}")
                 return Result.failure(AppException.General(getStringSafe(R.string.error_upload_failed, "Upload failed (HTTP ${s3Response.code()})", s3Response.code())))
             }
 
@@ -108,6 +119,7 @@ class DrawingRepository(
             )
             if (!confirmResponse.isSuccessful) {
                 val apiEx = confirmResponse.toApiException()
+                Log.w(TAG, "send: confirm failed http=${confirmResponse.code()}, errorCode=${apiEx.errorCode}")
                 if (apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR) {
                     sessionManager.clearSession(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected."))
                     monetizationRepository?.clearQuota()
@@ -123,24 +135,31 @@ class DrawingRepository(
                 monetizationRepository?.updateQuota(updatedQuota)
             }
 
+            Log.d(TAG, "send ok, size=${plainBytes.size}")
             Result.success(Unit)
         } catch (e: Exception) {
+            Log.w(TAG, "send exception", e)
             Result.failure(e.toAppException())
         }
     }
 
-    suspend fun getLatestDrawing(): Result<DrawingPayloadResult?> {
+    suspend fun getLatestDrawing(): Result<DrawingPayloadResult?> =
+        withContext(Dispatchers.Default) { downloadAndDecrypt() }
+
+    private suspend fun downloadAndDecrypt(): Result<DrawingPayloadResult?> {
         return try {
             // 1. Query backend for partner's latest drawing
             val response = apiService.getLatestDrawing()
 
             // 404 means no new drawing from partner
             if (response.code() == 404) {
+                Log.d(TAG, "fetch: nothing from partner (404)")
                 return Result.success(null)
             }
 
             if (!response.isSuccessful || response.body() == null) {
                 val apiEx = response.toApiException()
+                Log.w(TAG, "fetch failed http=${response.code()}, errorCode=${apiEx.errorCode}")
                 if (apiEx.errorCode == ApiErrorCode.NOT_IN_PAIR) {
                     sessionManager.clearSession(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected."))
                     monetizationRepository?.clearQuota()
@@ -159,6 +178,7 @@ class DrawingRepository(
             // 2. Download encrypted payload from S3/Image URL
             val downloadResponse = apiService.downloadImage(drawingData.imageUrl)
             if (!downloadResponse.isSuccessful || downloadResponse.body() == null) {
+                Log.w(TAG, "fetch: download failed http=${downloadResponse.code()}")
                 return Result.failure(AppException.General(getStringSafe(R.string.error_download_failed, "Download failed (HTTP ${downloadResponse.code()})", downloadResponse.code())))
             }
 
@@ -186,8 +206,10 @@ class DrawingRepository(
                 return Result.success(null)
             }
 
+            Log.d(TAG, "fetch ok, size=${decryptedBytes.size}")
             Result.success(DrawingPayloadResult(bytes = decryptedBytes, iv = drawingData.iv))
         } catch (e: Exception) {
+            Log.w(TAG, "fetch exception", e)
             Result.failure(e.toAppException())
         }
     }

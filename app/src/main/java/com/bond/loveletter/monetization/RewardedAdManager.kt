@@ -11,6 +11,7 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
+import com.google.android.gms.ads.RequestConfiguration
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.gms.ads.rewarded.ServerSideVerificationOptions
@@ -43,6 +44,12 @@ class RewardedAdManager(context: Context) {
         if (sdkInitialized.compareAndSet(false, true)) {
             scope.launch {
                 try {
+                    // Our own phones always get test ads, even with the real ad unit
+                    MobileAds.setRequestConfiguration(
+                        RequestConfiguration.Builder()
+                            .setTestDeviceIds(TEST_DEVICE_IDS)
+                            .build()
+                    )
                     MobileAds.initialize(appContext) {
                         mainHandler.post { loadAd() }
                     }
@@ -209,5 +216,6 @@ class RewardedAdManager(context: Context) {
 
     companion object {
         private const val TAG = "RewardedAdManager"
+        private val TEST_DEVICE_IDS = listOf("01D40A9077088504C436954C67187F95")
     }
 }

@@ -1,7 +1,9 @@
 package com.bond.loveletter.data.storage
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
 import com.bond.loveletter.widget.LoveLetterWidget
 import com.bond.loveletter.data.crypto.CryptoManager
 import com.bond.loveletter.data.crypto.SecureKeyStorage
@@ -46,6 +48,13 @@ class SessionManager private constructor(context: Context) {
         _authState.value = computeCurrentAuthState()
     }
 
+    // The server counts the daily limits per phone. ANDROID_ID survives clearing
+    // the app data and reinstalling, so neither of them resets the limits.
+    @SuppressLint("HardwareIds")
+    fun getDeviceId(): String =
+        Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID)
+            .orEmpty()
+
     fun getToken(): String? {
         val raw = prefs.getString(KEY_TOKEN, null) ?: return null
         return SecureKeyStorage.decrypt(raw)
@@ -84,6 +93,13 @@ class SessionManager private constructor(context: Context) {
         prefs.edit().putString(KEY_FCM_TOKEN, token).apply()
     }
 
+    // The FCM token the server has already accepted for the current session
+    fun getSentFcmToken(): String? = prefs.getString(KEY_FCM_TOKEN_SENT, null)
+
+    fun setSentFcmToken(token: String) {
+        prefs.edit().putString(KEY_FCM_TOKEN_SENT, token).apply()
+    }
+
     fun getOrCreateKeyPair(): Pair<String, String> {
         val pub = getMyPublicKey()
         val priv = getMyPrivateKey()
@@ -106,6 +122,7 @@ class SessionManager private constructor(context: Context) {
         prefs.edit()
             .putString(KEY_TOKEN, SecureKeyStorage.encrypt(token))
             .putString(KEY_USER_ID, userId)
+            .remove(KEY_FCM_TOKEN_SENT)
             .putString(KEY_PAIR_CODE, pairCode)
             .putBoolean(KEY_IS_PAIRED, false)
             .remove(KEY_PARTNER_PUBLIC_KEY)
@@ -118,6 +135,7 @@ class SessionManager private constructor(context: Context) {
         val editor = prefs.edit()
             .putString(KEY_TOKEN, SecureKeyStorage.encrypt(token))
             .putString(KEY_USER_ID, userId)
+            .remove(KEY_FCM_TOKEN_SENT)
             .putBoolean(KEY_IS_PAIRED, true)
             .putString(KEY_PARTNER_PUBLIC_KEY, partnerPublicKey)
             .remove(KEY_PAIR_CODE)
@@ -147,6 +165,7 @@ class SessionManager private constructor(context: Context) {
     fun clearSession(reason: String? = null) {
         prefs.edit()
             .remove(KEY_TOKEN)
+            .remove(KEY_FCM_TOKEN_SENT)
             .remove(KEY_USER_ID)
             .remove(KEY_PAIR_CODE)
             .remove(KEY_IS_PAIRED)
@@ -196,6 +215,7 @@ class SessionManager private constructor(context: Context) {
         private const val KEY_MY_PRIVATE_KEY = "my_private_key"
         private const val KEY_PARTNER_PUBLIC_KEY = "partner_public_key"
         private const val KEY_FCM_TOKEN = "fcm_token"
+        private const val KEY_FCM_TOKEN_SENT = "fcm_token_sent"
         private const val KEY_IS_PRO = "is_pro"
         private const val KEY_CONSUMED_VIEW_ONCE = "consumed_view_once_ids"
 

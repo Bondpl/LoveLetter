@@ -61,7 +61,8 @@ data class ApiErrorResponse(
 
 @Serializable
 data class AnonymousRegisterRequest(
-    @SerialName("publicKey") val publicKey: String
+    @SerialName("publicKey") val publicKey: String,
+    @SerialName("deviceId") val deviceId: String
 )
 
 @Serializable
@@ -74,7 +75,8 @@ data class AnonymousAuthResponse(
 @Serializable
 data class JoinPairRequest(
     @SerialName("pairCode") val pairCode: String,
-    @SerialName("publicKey") val publicKey: String
+    @SerialName("publicKey") val publicKey: String,
+    @SerialName("deviceId") val deviceId: String
 )
 
 @Serializable

@@ -12,7 +12,9 @@ import com.bond.loveletter.data.storage.SessionManager
 import com.bond.loveletter.util.AppException
 import com.bond.loveletter.util.toApiException
 import com.bond.loveletter.util.toAppException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,7 +49,11 @@ class MonetizationRepository(
         sessionManager.setProStatus(false)
     }
 
-    suspend fun refreshQuota(): Result<QuotaStatusResponse> {
+    // getToken() reads the Keystore, so this must stay off the main thread
+    suspend fun refreshQuota(): Result<QuotaStatusResponse> =
+        withContext(Dispatchers.IO) { fetchQuota() }
+
+    private suspend fun fetchQuota(): Result<QuotaStatusResponse> {
         if (sessionManager.getToken().isNullOrBlank() || !sessionManager.isPaired()) {
             Log.w(TAG, "refreshQuota skipped: tokenBlank=${sessionManager.getToken().isNullOrBlank()}, isPaired=${sessionManager.isPaired()}")
             return Result.failure(AppException.General(getStringSafe(R.string.error_not_in_pair, "You are not in an active pair. Your partner has disconnected.")))
@@ -85,21 +91,23 @@ class MonetizationRepository(
             } else {
                 val apiEx = response.toApiException()
                 if (apiEx.errorCode == ApiErrorCode.SSV_REQUIRED) {
-                    // Server uses AdMob Server-Side Verification; poll quota briefly for SSV credit
-                    repeat(3) {
-                        delay(1000L)
+                    // The credit is granted by Google's callback to the server, which can take a while
+                    for (waitMs in SSV_POLL_DELAYS_MS) {
+                        delay(waitMs)
                         val refreshed = refreshQuota()
                         val latest = refreshed.getOrNull()
                         if (latest != null && (latest.adCredits > previousCredits || latest.canSend)) {
                             return Result.success(latest)
                         }
                     }
-                    val finalQuota = _quota.value
-                    return if (finalQuota != null) {
-                        Result.success(finalQuota)
-                    } else {
-                        Result.failure(apiEx)
-                    }
+                    return Result.failure(
+                        AppException.General(
+                            getStringSafe(
+                                R.string.error_reward_pending,
+                                "Your reward has not arrived yet. Check again in a moment."
+                            )
+                        )
+                    )
                 }
                 handleAuthErrors(apiEx)
                 Result.failure(apiEx)
@@ -142,6 +150,7 @@ class MonetizationRepository(
 
     private companion object {
         const val TAG = "QuotaRefresh"
+        val SSV_POLL_DELAYS_MS = longArrayOf(1000L, 2000L, 2000L, 3000L, 4000L)
     }
 
     private fun handleAuthErrors(apiEx: AppException.Api) {

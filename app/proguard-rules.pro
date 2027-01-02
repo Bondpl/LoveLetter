@@ -8,3 +8,8 @@
 # WorkManager creates InputMerger implementations (OverwritingInputMerger, ...) by reflection
 # via the no-arg constructor, which R8 removes.
 -keep class * extends androidx.work.InputMerger { <init>(); }
+
+# Retrofit/kotlinx-serialization response models. Some are never read in code (e.g.
+# MessageResponse is only checked via isSuccessful), so R8 would drop them and replace
+# the generic type with Object: "Unable to create converter for class java.lang.Object".
+-keep class com.bond.loveletter.data.model.** { *; }

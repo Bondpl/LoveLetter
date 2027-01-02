@@ -50,6 +50,7 @@ fun MonetizationBottomSheet(
     isWatchingOrClaimingAd: Boolean,
     isAdLoading: Boolean,
     isPurchasing: Boolean,
+    userId: String?,
     onWatchAd: () -> Unit,
     onBuyPro: () -> Unit,
     onRestorePurchase: () -> Unit,
@@ -340,7 +341,18 @@ fun MonetizationBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            LegalLinks()
+            Box(modifier = Modifier.fillMaxWidth()) {
+                LegalLinks(modifier = Modifier.align(Alignment.Center))
+                // Short support code (first 8 chars of the user id), to find the account when debugging
+                if (!userId.isNullOrBlank()) {
+                    Text(
+                        text = "ID: ${userId.take(8)}",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                    )
+                }
+            }
         }
     }
 }

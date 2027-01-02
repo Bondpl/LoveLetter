@@ -39,6 +39,18 @@ class AuthViewModel : ViewModel() {
         }
     }
 
+    init {
+        // Without the FCM token the server cannot push anything to this device, so send
+        // the cached one again whenever a session starts or the pair gets connected
+        viewModelScope.launch {
+            authState.collect { state ->
+                if (state !is AuthState.Unauthenticated) {
+                    sessionManager.getFcmToken()?.let { authRepository.updateFcmToken(it) }
+                }
+            }
+        }
+    }
+
     fun clearError() {
         _errorMessage.value = null
     }
@@ -76,6 +88,12 @@ class AuthViewModel : ViewModel() {
                 _errorMessage.value = error.toUserFriendlyMessage()
             }
         }
+    }
+
+    // Fallback for a lost PAIR_CONNECTED push. Success updates authState,
+    // failures are ignored because the next poll retries.
+    suspend fun refreshPairStatus() {
+        authRepository.checkPairStatus()
     }
 
     fun leavePair() {
